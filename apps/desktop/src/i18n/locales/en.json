@@ -1,0 +1,19 @@
+{
+  "app": { "name": "multimail" },
+  "nav": {
+    "unifiedInbox": "Unified Inbox",
+    "priority": "Priority",
+    "drafts": "Drafts",
+    "sent": "Sent",
+    "accounts": "Accounts",
+    "addAccount": "Add account",
+    "settings": "Settings"
+  },
+  "inbox": {
+    "empty": "No mail yet",
+    "emptyHint": "Add an account and your mail will show up here."
+  },
+  "reader": { "noSelection": "Select a message" },
+  "ai": { "summarize": "Summarize", "draftReply": "Draft reply", "classify": "Auto-classify" },
+  "settings": { "language": "Language" }
+}

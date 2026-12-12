@@ -1,0 +1,23 @@
+import { z } from "zod";
+
+export const HealthResponse = z.object({
+  status: z.literal("ok"),
+  version: z.string(),
+});
+export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/** Error envelope returned by every server endpoint. */
+export const ApiError = z.object({
+  error: z.object({
+    code: z.enum([
+      "bad_request",
+      "unauthorized",
+      "quota_exceeded",
+      "not_implemented",
+      "upstream_error",
+      "internal",
+    ]),
+    message: z.string(),
+  }),
+});
+export type ApiError = z.infer<typeof ApiError>;

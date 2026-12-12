@@ -1,0 +1,110 @@
+:root {
+  font-family:
+    system-ui,
+    -apple-system,
+    "Hiragino Sans",
+    "Noto Sans JP",
+    sans-serif;
+  color: #1f2328;
+  background: #ffffff;
+  --border: #d0d7de;
+  --muted: #656d76;
+  --sidebar: #f6f8fa;
+  --accent: #0969da;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: #e6edf3;
+    background: #0d1117;
+    --border: #30363d;
+    --muted: #8d96a0;
+    --sidebar: #161b22;
+    --accent: #4493f8;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+.app {
+  display: grid;
+  grid-template-columns: 220px 360px 1fr;
+  height: 100vh;
+}
+.sidebar {
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brand {
+  font-size: 18px;
+  margin: 0 0 8px;
+}
+.sidebar ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sidebar li {
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sidebar li.active {
+  background: var(--accent);
+  color: #fff;
+}
+.sidebar h2 {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin: 16px 0 4px;
+}
+.add-account {
+  text-align: left;
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: inherit;
+  cursor: pointer;
+}
+.locale {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.message-list {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.reader {
+  display: flex;
+  flex-direction: column;
+}
+.toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.empty {
+  color: var(--muted);
+  text-align: center;
+  margin: auto;
+  padding: 24px;
+}
+.message-list .empty {
+  margin-top: 40%;
+}
+.hint {
+  font-size: 13px;
+}

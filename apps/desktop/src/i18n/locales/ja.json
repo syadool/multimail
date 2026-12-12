@@ -1,0 +1,19 @@
+{
+  "app": { "name": "multimail" },
+  "nav": {
+    "unifiedInbox": "統合受信箱",
+    "priority": "優先",
+    "drafts": "下書き",
+    "sent": "送信済み",
+    "accounts": "アカウント",
+    "addAccount": "アカウントを追加",
+    "settings": "設定"
+  },
+  "inbox": {
+    "empty": "メールはまだありません",
+    "emptyHint": "アカウントを追加すると、ここにメールが表示されます。"
+  },
+  "reader": { "noSelection": "メールを選択してください" },
+  "ai": { "summarize": "要約", "draftReply": "返信を下書き", "classify": "自動分類" },
+  "settings": { "language": "言語" }
+}
