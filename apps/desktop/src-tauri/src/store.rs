@@ -104,7 +104,50 @@ const MIGRATIONS: &[&str] = &[
       PRIMARY KEY (kind, item_id)
     );
     "#,
+    // 2: AI results, kept on this device only.
+    r#"
+    CREATE TABLE ai_labels (
+      account_id     TEXT NOT NULL,
+      message_id     TEXT NOT NULL,
+      category       TEXT NOT NULL,
+      priority       INTEGER NOT NULL,
+      reason         TEXT NOT NULL,
+      classified_at  INTEGER NOT NULL,
+      PRIMARY KEY (account_id, message_id),
+      FOREIGN KEY (account_id, message_id) REFERENCES messages(account_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX ai_labels_category ON ai_labels(category);
+    CREATE TABLE ai_summaries (
+      account_id  TEXT NOT NULL,
+      message_id  TEXT NOT NULL,
+      locale      TEXT NOT NULL,
+      data        TEXT NOT NULL,
+      created_at  INTEGER NOT NULL,
+      PRIMARY KEY (account_id, message_id, locale),
+      FOREIGN KEY (account_id, message_id) REFERENCES messages(account_id, id) ON DELETE CASCADE
+    );
+    "#,
 ];
+
+/// A message's AI classification, shown as a chip in the list.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+pub struct AiLabel {
+    pub category: String,
+    pub priority: u8,
+    pub reason: String,
+}
+
+/// A message as the AI sees it: headers plus whatever body text is cached.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiCandidate {
+    pub account_id: String,
+    pub id: String,
+    pub from: Address,
+    pub subject: String,
+    pub snippet: String,
+    pub date: String,
+    pub raw: Option<Vec<u8>>,
+}
 
 /// A composer draft as stored locally and synced.
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
@@ -149,6 +192,7 @@ pub struct MessageListItem {
     pub date: String,
     pub unread: bool,
     pub flagged: bool,
+    pub ai: Option<AiLabel>,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -159,6 +203,10 @@ pub struct MessageQuery {
     /// Filters by folder role across accounts, e.g. `inbox` for the unified inbox.
     pub role: Option<FolderRole>,
     pub search: Option<String>,
+    /// Only messages the AI put in this category.
+    pub category: Option<String>,
+    /// Only messages the AI rated at least this urgent (1-5).
+    pub min_priority: Option<u8>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
 }
@@ -637,10 +685,12 @@ impl Store {
     pub fn list_messages(&self, q: &MessageQuery) -> AppResult<Vec<MessageListItem>> {
         let mut sql = String::from(
             "SELECT DISTINCT m.account_id, m.id, m.thread_id, m.from_name, m.from_email,
-                    m.subject, m.snippet, m.date, m.unread, m.flagged
+                    m.subject, m.snippet, m.date, m.unread, m.flagged,
+                    l.category, l.priority, l.reason
              FROM messages m
              JOIN message_folders mf ON mf.account_id = m.account_id AND mf.message_id = m.id
              JOIN folders f ON f.account_id = mf.account_id AND f.id = mf.folder_id
+             LEFT JOIN ai_labels l ON l.account_id = m.account_id AND l.message_id = m.id
              WHERE 1 = 1",
         );
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![];
@@ -655,6 +705,14 @@ impl Store {
         if let Some(role) = q.role {
             args.push(Box::new(role.as_str()));
             sql += &format!(" AND f.role = ?{}", args.len());
+        }
+        if let Some(c) = &q.category {
+            args.push(Box::new(c.clone()));
+            sql += &format!(" AND l.category = ?{}", args.len());
+        }
+        if let Some(p) = q.min_priority {
+            args.push(Box::new(p));
+            sql += &format!(" AND l.priority >= ?{}", args.len());
         }
         if let Some(s) = q.search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             // Trigram FTS needs >= 3 chars; fall back to LIKE for short queries.
@@ -693,9 +751,138 @@ impl Store {
                 date: r.get(7)?,
                 unread: r.get(8)?,
                 flagged: r.get(9)?,
+                ai: match r.get::<_, Option<String>>(10)? {
+                    Some(category) => Some(AiLabel {
+                        category,
+                        priority: r.get(11)?,
+                        reason: r.get(12)?,
+                    }),
+                    None => None,
+                },
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    // ---- AI results ------------------------------------------------------
+
+    fn candidate(r: &rusqlite::Row<'_>) -> rusqlite::Result<AiCandidate> {
+        Ok(AiCandidate {
+            account_id: r.get(0)?,
+            id: r.get(1)?,
+            from: Address {
+                name: r.get(2)?,
+                email: r.get(3)?,
+            },
+            subject: r.get(4)?,
+            snippet: r.get(5)?,
+            date: r.get(6)?,
+            raw: r.get(7)?,
+        })
+    }
+
+    /// Messages in the same thread as `id` (itself included), oldest first, at most `limit`
+    /// of the newest. Without a thread id, just the message.
+    pub fn thread_messages(
+        &self,
+        account_id: &str,
+        id: &str,
+        limit: u32,
+    ) -> AppResult<Vec<AiCandidate>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT account_id, id, from_name, from_email, subject, snippet, date, raw FROM messages
+             WHERE account_id = ?1 AND (id = ?2 OR thread_id = (
+               SELECT thread_id FROM messages WHERE account_id = ?1 AND id = ?2 AND thread_id IS NOT NULL))
+             ORDER BY date DESC LIMIT ?3",
+        )?;
+        let mut rows = stmt
+            .query_map(params![account_id, id, limit], Self::candidate)?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
+
+    /// The given messages, in the order asked; unknown ids are skipped.
+    pub fn candidates(&self, ids: &[(String, String)]) -> AppResult<Vec<AiCandidate>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT account_id, id, from_name, from_email, subject, snippet, date, raw FROM messages
+             WHERE account_id = ?1 AND id = ?2",
+        )?;
+        let mut out = vec![];
+        for (a, id) in ids {
+            if let Some(c) = stmt.query_row(params![a, id], Self::candidate).optional()? {
+                out.push(c);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Unclassified inbox messages dated on or after `since` (RFC 3339), newest first.
+    pub fn unclassified_inbox(&self, since: &str, limit: u32) -> AppResult<Vec<AiCandidate>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT m.account_id, m.id, m.from_name, m.from_email, m.subject, m.snippet, m.date, m.raw
+             FROM messages m
+             JOIN message_folders mf ON mf.account_id = m.account_id AND mf.message_id = m.id
+             JOIN folders f ON f.account_id = mf.account_id AND f.id = mf.folder_id
+             JOIN accounts a ON a.id = m.account_id
+             LEFT JOIN ai_labels l ON l.account_id = m.account_id AND l.message_id = m.id
+             WHERE f.role = 'inbox' AND l.message_id IS NULL AND m.date >= ?1 AND a.needs_auth = 0
+             ORDER BY m.date DESC LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![since, limit], Self::candidate)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn set_label(&self, account_id: &str, id: &str, label: &AiLabel) -> AppResult<()> {
+        // Ignore messages deleted while the request was in flight.
+        self.conn().execute(
+            "INSERT INTO ai_labels (account_id, message_id, category, priority, reason, classified_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM messages WHERE account_id = ?1 AND id = ?2)
+             ON CONFLICT (account_id, message_id) DO UPDATE SET
+               category = excluded.category, priority = excluded.priority,
+               reason = excluded.reason, classified_at = excluded.classified_at",
+            params![account_id, id, label.category, label.priority, label.reason, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    pub fn summary_cache(
+        &self,
+        account_id: &str,
+        id: &str,
+        locale: &str,
+    ) -> AppResult<Option<serde_json::Value>> {
+        let data: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT data FROM ai_summaries WHERE account_id = ?1 AND message_id = ?2 AND locale = ?3",
+                params![account_id, id, locale],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
+    }
+
+    pub fn set_summary_cache(
+        &self,
+        account_id: &str,
+        id: &str,
+        locale: &str,
+        data: &serde_json::Value,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO ai_summaries (account_id, message_id, locale, data, created_at)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM messages WHERE account_id = ?1 AND id = ?2)
+             ON CONFLICT (account_id, message_id, locale) DO UPDATE SET
+               data = excluded.data, created_at = excluded.created_at",
+            params![account_id, id, locale, data.to_string(), now_ms()],
+        )?;
+        Ok(())
     }
 
     pub fn get_summary(&self, account_id: &str, id: &str) -> AppResult<MessageSummary> {
@@ -829,6 +1016,94 @@ mod tests {
             s.replace_folders(id, &folders()).unwrap();
         }
         s
+    }
+
+    #[test]
+    fn ai_labels_threads_and_summaries() {
+        let s = setup();
+        let mut m1 = msg("1", "2026-12-01T09:00:00+09:00", "見積もり");
+        m1.thread_id = Some("t".into());
+        let mut m2 = msg("2", "2026-12-02T09:00:00+09:00", "Re: 見積もり");
+        m2.thread_id = Some("t".into());
+        let m3 = msg("3", "2026-12-03T09:00:00+09:00", "別件");
+        let batch = SyncBatch {
+            upserted: vec![m1.clone(), m2, m3],
+            ..Default::default()
+        };
+        s.apply_batch("a", "INBOX", &batch).unwrap();
+
+        let thread = s.thread_messages("a", "2", 10).unwrap();
+        assert_eq!(
+            thread.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["1", "2"]
+        );
+        assert_eq!(s.thread_messages("a", "3", 10).unwrap().len(), 1);
+        assert_eq!(s.thread_messages("a", "2", 1).unwrap()[0].id, "2");
+
+        let pending = s
+            .unclassified_inbox("2026-12-02T00:00:00+00:00", 10)
+            .unwrap();
+        assert_eq!(
+            pending.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["3", "2"]
+        );
+
+        let label = AiLabel {
+            category: "action".into(),
+            priority: 4,
+            reason: "依頼".into(),
+        };
+        s.set_label("a", "3", &label).unwrap();
+        // Unknown messages are ignored.
+        s.set_label("a", "nope", &label).unwrap();
+        assert_eq!(
+            s.unclassified_inbox("2026-12-02T00:00:00+00:00", 10)
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let q = MessageQuery {
+            category: Some("action".into()),
+            ..Default::default()
+        };
+        let listed = s.list_messages(&q).unwrap();
+        assert_eq!(listed.len(), 1);
+        let urgent = |p| MessageQuery {
+            min_priority: Some(p),
+            ..Default::default()
+        };
+        assert_eq!(s.list_messages(&urgent(4)).unwrap().len(), 1);
+        assert_eq!(s.list_messages(&urgent(5)).unwrap().len(), 0);
+        assert_eq!(listed[0].ai.as_ref(), Some(&label));
+
+        // A re-sync keeps the label; deleting the message drops it.
+        s.apply_batch(
+            "a",
+            "INBOX",
+            &SyncBatch {
+                upserted: vec![msg("3", "2026-12-03T09:00:00+09:00", "別件")],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(s.list_messages(&q).unwrap()[0].ai.is_some());
+
+        let data = serde_json::json!({ "summary": "S", "actionItems": [], "deadline": null });
+        s.set_summary_cache("a", "1", "ja", &data).unwrap();
+        assert_eq!(s.summary_cache("a", "1", "ja").unwrap(), Some(data));
+        assert_eq!(s.summary_cache("a", "1", "en").unwrap(), None);
+
+        s.delete_account("a").unwrap();
+        let n: i64 = s
+            .conn()
+            .query_row("SELECT COUNT(*) FROM ai_labels", [], |r| r.get(0))
+            .unwrap();
+        let m: i64 = s
+            .conn()
+            .query_row("SELECT COUNT(*) FROM ai_summaries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((n, m), (0, 0));
     }
 
     #[test]

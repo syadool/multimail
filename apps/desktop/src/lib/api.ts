@@ -1,5 +1,8 @@
 import type {
   Account,
+  AiUsage,
+  DraftOptions,
+  Summary,
   CloudStatus,
   Device,
   DraftRecord,
@@ -74,6 +77,16 @@ export const api = {
   saveDraft: (draft: Draft) =>
     call<DraftRecord<Draft>>("save_draft", { id: draft.id, data: draft }),
   deleteDraft: (id: string) => call<void>("delete_draft", { id }),
+
+  aiUsage: () => call<AiUsage>("ai_usage"),
+  aiCachedSummary: (accountId: string, id: string, locale: string) =>
+    call<Summary | null>("ai_cached_summary", { accountId, id, locale }),
+  aiSummarize: (accountId: string, id: string, locale: string, refresh = false) =>
+    call<Summary>("ai_summarize", { accountId, id, locale, refresh }),
+  aiDraft: (accountId: string, id: string, locale: string, options: DraftOptions) =>
+    call<string>("ai_draft", { accountId, id, locale, options }),
+  aiClassify: (messages: { accountId: string; id: string }[], locale: string) =>
+    call<number>("ai_classify", { messages, locale }),
 };
 
 /** Subscribe to backend change notifications. Returns an unsubscribe function. */

@@ -3,6 +3,7 @@ import type { TokenResponse } from "@multimail/shared";
 import { createApp } from "../src/index";
 import { b64url, sha256 } from "../src/crypto";
 import type { Passkeys } from "../src/webauthn";
+import type { AiModel } from "../src/claude";
 
 /** Authenticator stand-in: a response `{ id, ok: true }` verifies; anything else fails. */
 export const fakePasskeys: Passkeys = {
@@ -24,7 +25,10 @@ export const fakePasskeys: Passkeys = {
   },
 };
 
-export const app = createApp(fakePasskeys);
+/** The AI model the app uses in tests; tests replace its methods. Null means "not configured". */
+export const aiStub: { model: AiModel | null } = { model: null };
+
+export const app = createApp(fakePasskeys, () => aiStub.model);
 
 export function call(path: string, init: RequestInit & { json?: unknown; token?: string } = {}) {
   const headers = new Headers(init.headers);

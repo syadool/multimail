@@ -113,7 +113,35 @@ struct ErrorBody {
 }
 #[derive(Deserialize)]
 struct ErrorDetail {
+    #[serde(default)]
+    code: String,
     message: String,
+}
+
+/// Thread summary from `/v1/ai/summarize`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub summary: String,
+    pub action_items: Vec<String>,
+    pub deadline: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Classification {
+    pub id: String,
+    pub category: String,
+    pub priority: u8,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiUsage {
+    pub plan: String,
+    pub used: u32,
+    pub limit: u32,
+    pub reset_at: i64,
 }
 
 pub struct CloudClient {
@@ -249,11 +277,16 @@ impl CloudClient {
         if status.is_success() {
             return res.json().await.map_err(net);
         }
-        let message = res
+        let (code, message) = res
             .json::<ErrorBody>()
             .await
-            .map(|b| b.error.message)
-            .unwrap_or_else(|_| status.to_string());
+            .map(|b| (b.error.code, b.error.message))
+            .unwrap_or_else(|_| (String::new(), status.to_string()));
+        match code.as_str() {
+            "quota_exceeded" => return Err(AppError::QuotaExceeded),
+            "ai_refused" => return Err(AppError::AiRefused),
+            _ => {}
+        }
         Err(match status {
             StatusCode::UNAUTHORIZED => AppError::NotSignedIn,
             StatusCode::NOT_FOUND => AppError::NotFound(message),
@@ -376,6 +409,38 @@ impl CloudClient {
     pub async fn pull(&self, since: i64, limit: u32) -> AppResult<PullResponse> {
         self.get(&format!("/v1/sync/pull?since={since}&limit={limit}"))
             .await
+    }
+
+    async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> AppResult<T> {
+        Self::parse(self.call(Method::POST, path, Some(body)).await?).await
+    }
+
+    pub async fn ai_summarize(&self, req: &serde_json::Value) -> AppResult<Summary> {
+        self.post("/v1/ai/summarize", req).await
+    }
+
+    pub async fn ai_draft(&self, req: &serde_json::Value) -> AppResult<String> {
+        #[derive(Deserialize)]
+        struct R {
+            body: String,
+        }
+        Ok(self.post::<R>("/v1/ai/draft", req).await?.body)
+    }
+
+    pub async fn ai_classify(&self, req: &serde_json::Value) -> AppResult<Vec<Classification>> {
+        #[derive(Deserialize)]
+        struct R {
+            results: Vec<Classification>,
+        }
+        Ok(self.post::<R>("/v1/ai/classify", req).await?.results)
+    }
+
+    pub async fn ai_usage(&self) -> AppResult<AiUsage> {
+        self.get("/v1/ai/usage").await
     }
 
     /// Ends this device's session on the server and forgets it locally.

@@ -92,8 +92,53 @@
   },
   "ai": {
     "summarize": "Summarize",
-    "draftReply": "AI reply",
-    "comingSoon": "Coming soon"
+    "draftReply": "Reply with AI",
+    "summaryTitle": "AI summary",
+    "summarizing": "Summarizing…",
+    "regenerate": "Regenerate",
+    "actionItems": "To do",
+    "deadline": "Deadline",
+    "disclaimer": "AI summaries can be wrong. Check the message for anything important.",
+    "replyTitle": "Draft a reply with AI",
+    "intentLabel": "What should the reply say?",
+    "intent": {
+      "accept": "Accept",
+      "decline": "Decline",
+      "schedule": "Schedule",
+      "thank": "Say thanks",
+      "ask": "Ask questions",
+      "custom": "My instructions"
+    },
+    "formalityLabel": "Tone",
+    "formality": {
+      "casual": "Casual",
+      "neutral": "Polite",
+      "formal": "Formal"
+    },
+    "instructionsLabel": "Extra instructions (optional)",
+    "instructionsPlaceholder": "e.g. Suggest Tuesday afternoon. Say the quote will follow by Friday.",
+    "sendsThread": "The text of this thread is sent through the multimail server to Anthropic for processing.",
+    "createDraft": "Create draft",
+    "drafting": "Drafting…",
+    "cancel": "Cancel",
+    "draftInserted": "The AI draft is in. Check it before sending.",
+    "signInRequired": "Sign in to multimail to use AI features.",
+    "classify": "Classify with AI",
+    "classifying": "Classifying…",
+    "classified": "Classified {{count}} messages",
+    "nothingToClassify": "Everything here is already classified",
+    "all": "All",
+    "category": {
+      "important": "Important",
+      "action": "To do",
+      "newsletter": "Newsletter",
+      "notification": "Notification",
+      "social": "Social",
+      "other": "Other"
+    },
+    "priorityHint": "Inbox mail the AI rated priority 4 or higher. Only classified mail appears here.",
+    "priorityEmpty": "No high-priority mail",
+    "priorityEmptyHint": "Turn on auto-classify in Settings → AI, or press “Classify with AI” in the inbox."
   },
   "errors": {
     "auth_required": "Authentication required. Check your password or sign in again.",
@@ -101,19 +146,32 @@
     "oauth_not_configured": "Not available in this build: {{message}}",
     "generic": "Error: {{message}}",
     "not_signed_in": "You were signed out of multimail. Sign in again from Settings.",
-    "cloud": "multimail server: {{message}}"
+    "cloud": "multimail server: {{message}}",
+    "quota_exceeded": "You've reached today's AI limit. Try again tomorrow.",
+    "ai_refused": "The AI declined to process this message."
   },
   "settings": {
     "language": "Language",
     "title": "Settings",
     "tabs": {
       "account": "multimail account",
-      "general": "General"
+      "general": "General",
+      "ai": "AI"
     },
     "close": "Close",
     "alwaysLoadImages": "Always load remote images",
     "alwaysLoadImagesHint": "When off, remote images are blocked so senders can't tell when you open their mail.",
-    "synced": "These settings sync across your signed-in devices."
+    "synced": "These settings sync across your signed-in devices.",
+    "aiTitle": "AI assist",
+    "aiAutoClassify": "Classify new mail with AI",
+    "aiAutoClassifyHint": "When on, the sender, subject and opening text of new inbox mail (the last 3 days) are sent through the multimail server to Anthropic's Claude and sorted into categories such as Important and To do. Results are stored only on this device. Summaries and reply drafts are sent only when you press their buttons.",
+    "aiAutoClassifyReserve": "Auto-classify stops when {{count}} calls are left for the day, so summaries and drafts stay available.",
+    "aiSignedOut": "Sign in to your multimail account to use AI features.",
+    "aiUsage": "Used today: {{used}} / {{limit}}",
+    "aiReset": "Resets at {{time}}",
+    "aiPlan": "Plan: {{plan}}",
+    "aiPlanFree": "Free",
+    "aiPlanPro": "Pro"
   },
   "drafts": {
     "empty": "No drafts",
@@ -133,7 +191,7 @@
     "signInToSync": "Sign in to sync",
     "pitch": "Sign in to a multimail account to use the same setup on all your devices.",
     "benefitSync": "Sync settings, your list of mail accounts, and drafts between devices",
-    "benefitAi": "Unlock AI assist: summaries, reply drafts and auto-sorting (coming soon)",
+    "benefitAi": "Use AI assist (summaries, reply drafts, auto-classify)",
     "benefitPrivacy": "Mail passwords and tokens never leave this device",
     "signIn": "Sign in or sign up with a passkey",
     "signInHint": "Your browser opens. No password: confirm with your fingerprint, face or device PIN.",

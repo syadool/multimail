@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ClassifyRequest, DraftRequest } from "./ai";
+import { AiUsage, ClassifyRequest, DraftRequest, SummarizeRequest } from "./ai";
 
 const msg = {
   from: { email: "a@example.com" },
@@ -17,5 +17,13 @@ describe("AI request schemas", () => {
 
   it("rejects an empty classify batch", () => {
     expect(ClassifyRequest.safeParse({ messages: [] }).success).toBe(false);
+  });
+
+  it("accepts real-world sender headers and defaults the classify locale", () => {
+    const odd = { ...msg, from: { name: "", email: "undisclosed-recipients:;" } };
+    expect(SummarizeRequest.safeParse({ locale: "en", thread: [odd] }).success).toBe(true);
+    const parsed = ClassifyRequest.parse({ messages: [{ id: "1", message: msg }] });
+    expect(parsed.locale).toBe("en");
+    expect(AiUsage.safeParse({ plan: "free", used: 1, limit: 30, resetAt: 0 }).success).toBe(true);
   });
 });

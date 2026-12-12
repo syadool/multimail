@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod ai;
 pub mod cloud;
 pub mod cloud_sync;
 pub mod commands;
@@ -37,11 +38,17 @@ pub fn run() {
             ));
             app.manage(svc.clone());
             let cloud = Arc::new(cloud_sync::CloudSync::new(
-                store,
+                store.clone(),
                 svc.clone(),
                 Arc::new(cloud::CloudClient::new(&cloud::server_url(), secrets)?),
             ));
             app.manage(cloud.clone());
+            let ai = Arc::new(ai::AiService::new(
+                store.clone(),
+                svc.clone(),
+                cloud.clone(),
+            ));
+            app.manage(ai.clone());
 
             // Cloud sync: at startup, every interval, and shortly after local changes.
             let handle = app.handle().clone();
@@ -75,6 +82,8 @@ pub fn run() {
                         log::warn!("sync failed for {account}: {err}");
                     }
                     let _ = handle.emit(commands::CHANGED_EVENT, ());
+                    // Opt-in: does nothing unless auto-classify is on in settings.
+                    commands::spawn_auto_classify(handle.clone(), ai.clone());
                 }
             });
             Ok(())
@@ -111,6 +120,11 @@ pub fn run() {
             commands::list_drafts,
             commands::save_draft,
             commands::delete_draft,
+            commands::ai_usage,
+            commands::ai_cached_summary,
+            commands::ai_summarize,
+            commands::ai_draft,
+            commands::ai_classify,
         ])
         .run(tauri::generate_context!())
         .expect("error while running multimail");

@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Draft } from "./lib/compose";
-import type { Account } from "./lib/types";
+import type { Account, AiCategory } from "./lib/types";
 
 export type View =
   | { kind: "unified" }
   | { kind: "drafts" }
+  /** Inbox mail the AI rated urgent. */
+  | { kind: "priority" }
   | { kind: "folder"; accountId: string; folderId: string };
 
 export interface Selected {
@@ -19,6 +21,9 @@ interface UiState {
   select: (s: Selected | null) => void;
   search: string;
   setSearch: (s: string) => void;
+  /** AI category filter for the message list. */
+  category: AiCategory | null;
+  setCategory: (c: AiCategory | null) => void;
   draft: Draft | null;
   openComposer: (d: Draft) => void;
   closeComposer: () => void;
@@ -39,6 +44,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [view, setViewRaw] = useState<View>({ kind: "unified" });
   const [selected, select] = useState<Selected | null>(null);
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<AiCategory | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -63,6 +69,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
       select,
       search,
       setSearch,
+      category,
+      setCategory,
       draft,
       openComposer: setDraft,
       closeComposer: () => setDraft(null),
@@ -75,7 +83,19 @@ export function UiProvider({ children }: { children: ReactNode }) {
       toast,
       showToast,
     }),
-    [view, setView, selected, search, draft, addingAccount, settingsOpen, reauth, toast, showToast],
+    [
+      view,
+      setView,
+      selected,
+      search,
+      category,
+      draft,
+      addingAccount,
+      settingsOpen,
+      reauth,
+      toast,
+      showToast,
+    ],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -50,6 +50,26 @@ export interface MessageListItem {
   date: string;
   unread: boolean;
   flagged: boolean;
+  /** AI classification, when the message has been classified on this device. */
+  ai: AiLabel | null;
+}
+
+export type AiCategory =
+  "important" | "action" | "newsletter" | "notification" | "social" | "other";
+export const AI_CATEGORIES: AiCategory[] = [
+  "important",
+  "action",
+  "newsletter",
+  "notification",
+  "social",
+  "other",
+];
+
+export interface AiLabel {
+  category: AiCategory;
+  /** 1 (low) to 5 (urgent). */
+  priority: number;
+  reason: string;
 }
 
 export interface AttachmentInfo {
@@ -75,7 +95,7 @@ export interface ParsedMessage {
 
 export interface MessageDetail {
   account_id: string;
-  summary: MessageListItem & { account_id?: string };
+  summary: Omit<MessageListItem, "ai" | "account_id"> & { account_id?: string };
   parsed: ParsedMessage;
 }
 
@@ -95,6 +115,9 @@ export interface MessageQuery {
   folderId?: string;
   role?: FolderRole;
   search?: string;
+  category?: AiCategory;
+  /** Only messages the AI rated at least this urgent. */
+  minPriority?: number;
   limit?: number;
   offset?: number;
 }
@@ -125,6 +148,8 @@ export interface AppError {
     | "oauth_not_configured"
     | "not_signed_in"
     | "cloud"
+    | "quota_exceeded"
+    | "ai_refused"
     | "other";
   message: string;
 }
@@ -169,7 +194,35 @@ export interface Passkey {
 export interface Settings {
   locale?: "ja" | "en";
   alwaysLoadImages?: boolean;
+  /** Classify new inbox mail with AI (off unless the user turns it on). */
+  aiAutoClassify?: boolean;
   [key: string]: unknown;
+}
+
+// ---- AI (camelCase: mirrors server types) ----
+
+export interface Summary {
+  summary: string;
+  actionItems: string[];
+  /** YYYY-MM-DD, or null. */
+  deadline: string | null;
+}
+
+export interface AiUsage {
+  plan: "free" | "pro";
+  used: number;
+  limit: number;
+  /** ms since epoch. */
+  resetAt: number;
+}
+
+export type DraftIntent = "accept" | "decline" | "schedule" | "thank" | "ask" | "custom";
+export type Formality = "casual" | "neutral" | "formal";
+
+export interface DraftOptions {
+  intent: DraftIntent;
+  formality: Formality;
+  instructions?: string;
 }
 
 export interface DraftRecord<T = unknown> {

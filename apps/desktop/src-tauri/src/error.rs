@@ -22,6 +22,10 @@ pub enum AppError {
     NotSignedIn,
     #[error("multimail server: {0}")]
     Cloud(String),
+    #[error("daily AI limit reached")]
+    QuotaExceeded,
+    #[error("the AI declined this request")]
+    AiRefused,
     #[error("{0}")]
     Other(String),
 }
@@ -39,6 +43,8 @@ impl AppError {
             AppError::OAuthNotConfigured(_) => "oauth_not_configured",
             AppError::NotSignedIn => "not_signed_in",
             AppError::Cloud(_) => "cloud",
+            AppError::QuotaExceeded => "quota_exceeded",
+            AppError::AiRefused => "ai_refused",
             AppError::Other(_) => "other",
         }
     }

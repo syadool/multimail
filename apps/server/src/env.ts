@@ -1,3 +1,4 @@
+import type { AiModel } from "./claude";
 import type { Passkeys } from "./webauthn";
 
 export interface Env {
@@ -8,6 +9,9 @@ export interface Env {
   /** Origin of the sign-in page, e.g. `http://localhost:8787` in dev. */
   RP_ORIGIN: string;
   ANTHROPIC_API_KEY?: string;
+  /** AI calls per UTC day. */
+  AI_DAILY_LIMIT_FREE?: string;
+  AI_DAILY_LIMIT_PRO?: string;
   /** HS256 key for access tokens. */
   JWT_SECRET?: string;
   /** 32-byte base64 key that wraps per-user sync data keys. */
@@ -23,5 +27,5 @@ export interface AuthContext {
 
 export type AppBindings = {
   Bindings: Env;
-  Variables: { auth: AuthContext; passkeys: Passkeys };
+  Variables: { auth: AuthContext; passkeys: Passkeys; ai: AiModel | null };
 };

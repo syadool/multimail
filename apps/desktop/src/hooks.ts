@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, onCloudChanged, onMailChanged } from "./lib/api";
 import i18n, { supportedLocales, type SupportedLocale } from "./i18n";
-import type { MessageQuery } from "./lib/types";
+import type { AiCategory, MessageQuery } from "./lib/types";
 import type { View } from "./state";
 
 export const keys = {
@@ -15,6 +15,9 @@ export const keys = {
   drafts: ["drafts"] as const,
   devices: ["cloud", "devices"] as const,
   passkeys: ["cloud", "passkeys"] as const,
+  aiUsage: ["cloud", "aiUsage"] as const,
+  summary: (accountId: string, id: string, locale: string) =>
+    ["summary", accountId, id, locale] as const,
 };
 
 /** Refetch everything when the Rust side reports changes. */
@@ -80,12 +83,27 @@ export function useAllFolders(accountIds: string[]) {
   });
 }
 
-export function queryFor(view: View, search: string): MessageQuery {
+/** Inbox mail rated at least this urgent shows in the priority view. */
+export const PRIORITY_THRESHOLD = 4;
+
+export function queryFor(
+  view: View,
+  search: string,
+  category: AiCategory | null = null,
+): MessageQuery {
   const base: MessageQuery =
     view.kind === "folder"
       ? { accountId: view.accountId, folderId: view.folderId }
-      : { role: "inbox" };
+      : view.kind === "priority"
+        ? { role: "inbox", minPriority: PRIORITY_THRESHOLD }
+        : { role: "inbox" };
+  if (category) base.category = category;
   return search.trim() ? { ...base, search: search.trim() } : base;
+}
+
+/** Today's AI usage; only fetched while signed in. */
+export function useAiUsage(enabled: boolean) {
+  return useQuery({ queryKey: keys.aiUsage, queryFn: api.aiUsage, enabled });
 }
 
 export function useMessages(q: MessageQuery) {

@@ -81,6 +81,15 @@ node apps/server/e2e/passkey.cjs
 cd apps/desktop/src-tauri && MULTIMAIL_CLOUD_TEST_URL=http://localhost:8787 MULTIMAIL_CLOUD_TEST_RT_A=... MULTIMAIL_CLOUD_TEST_RT_B=... cargo test --test cloud_server
 ```
 
+### AI（Claude）
+
+`apps/server/.dev.vars` に `ANTHROPIC_API_KEY` を設定すると AI 機能が使えます（本番は `wrangler secret put ANTHROPIC_API_KEY`）。
+未設定のあいだ、`/v1/ai/*` は 501 を返します。1 日の上限は `wrangler.toml` の `AI_DAILY_LIMIT_FREE` / `AI_DAILY_LIMIT_PRO` です（UTC 0 時にリセット）。
+
+- メール本文は第三者からの信頼できないデータとして扱い、プロンプトでは指示と分けて渡します
+- 安全性の判定で Opus が断ったときは、サーバー側のフォールバック（`fallbacks: "default"`）で別のモデルが再試行します
+- 失敗した呼び出しと断られた呼び出しは回数に数えません
+
 ### ブラウザだけで UI を触る
 
 `pnpm --filter @multimail/desktop dev` を実行して http://localhost:1420 を開くと、
@@ -112,6 +121,9 @@ cd apps/desktop/src-tauri && MULTIMAIL_GREENMAIL=1 cargo test --test imap_greenm
 2. メール基盤（IMAP/SMTP・Gmail・Outlook、ローカルキャッシュ、統合受信箱、作成/返信/転送）✓
 3. サーバーのアカウント・同期（パスキー、端末管理、設定・アカウント一覧・下書きの同期）✓
    - 未対応: メールによるアカウント復旧（パスキーを複数登録して備える）、本番 RP ドメイン、Cloudflare Rate Limiting
-4. AI（要約 → 返信下書き → 自動分類）
+4. AI（要約・返信の下書き・自動分類）✓
+   - 要約と返信の下書きは Claude Opus 5.5、分類は Claude Haiku 5.5。サーバー経由で呼び、1 日 30 回まで（無料プラン）
+   - 自動分類は既定でオフ（設定 → AI でオン）。結果は端末にだけ保存
+   - 未対応: ストリーミング表示、IMAP で本文を開いていないメールの分類は件名・差出人のみ
 5. 課金（Stripe、無料枠 + 月額）
 6. 公開準備（署名・自動更新・Google/Microsoft の審査・ポリシー類）

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -6,9 +6,11 @@ import { displayName, formatAddress } from "../lib/address";
 import { draftFrom, type ComposeMode } from "../lib/compose";
 import { errorMessage } from "../lib/errors";
 import { formatFullDate, formatSize } from "../lib/format";
-import { keys, useAccounts, useInvalidateMail, useMessage } from "../hooks";
+import { keys, useAccounts, useCloudStatus, useInvalidateMail, useMessage } from "../hooks";
 import { useUi } from "../state";
 import { EmailBody } from "./EmailBody";
+import { AiSummary } from "./AiSummary";
+import { AiReplyDialog } from "./AiReplyDialog";
 
 export function Reader() {
   const { t } = useTranslation();
@@ -33,6 +35,28 @@ function ReaderInner({ accountId, id }: { accountId: string; id: string }) {
   const q = useMessage(accountId, id);
   const m = q.data;
   const fromFolder = ui.view.kind === "folder" ? ui.view.folderId : undefined;
+  const signedIn = useCloudStatus().data?.signedIn ?? false;
+  const [summaryRequests, setSummaryRequests] = useState(0);
+  const [summarizing, setSummarizing] = useState(false);
+  const [replying, setReplying] = useState(false);
+
+  /** AI needs a multimail account: send signed-out users to sign in. */
+  const withAi = (fn: () => void) => {
+    if (signedIn) return fn();
+    ui.showToast(t("ai.signInRequired"));
+    ui.setSettingsOpen(true);
+  };
+
+  const replyWithAi = (body: string) => {
+    if (!m || !account) return;
+    const base = draftFrom("reply", m, account, {
+      wrote: (who, date) => t("reader.wrote", { who, date }),
+      forwarded: t("reader.forwarded"),
+    });
+    setReplying(false);
+    ui.openComposer({ ...base, body: `${body.trim()}\n${base.body}` });
+    ui.showToast(t("ai.draftInserted"));
+  };
 
   // Mark as read on open.
   useEffect(() => {
@@ -123,13 +147,31 @@ function ReaderInner({ accountId, id }: { accountId: string; id: string }) {
           {t("reader.markUnread")}
         </button>
         <span className="sep" />
-        <button type="button" disabled title={t("ai.comingSoon")}>
+        <button
+          type="button"
+          className="ai"
+          disabled={summarizing}
+          onClick={() =>
+            withAi(() => {
+              setSummarizing(true);
+              setSummaryRequests((n) => n + 1);
+            })
+          }
+        >
           ✦ {t("ai.summarize")}
         </button>
-        <button type="button" disabled title={t("ai.comingSoon")}>
+        <button type="button" className="ai" onClick={() => withAi(() => setReplying(true))}>
           ✦ {t("ai.draftReply")}
         </button>
       </div>
+      {replying && (
+        <AiReplyDialog
+          accountId={accountId}
+          id={id}
+          onDraft={replyWithAi}
+          onClose={() => setReplying(false)}
+        />
+      )}
       <article className="message">
         <h2 className="subject">{p.subject || m.summary.subject}</h2>
         <dl className="headers">
@@ -151,6 +193,14 @@ function ReaderInner({ accountId, id }: { accountId: string; id: string }) {
             </>
           )}
         </dl>
+        {signedIn && (
+          <AiSummary
+            accountId={accountId}
+            id={id}
+            requested={summaryRequests}
+            onDone={() => setSummarizing(false)}
+          />
+        )}
         <EmailBody html={p.html} text={p.text} />
         {p.attachments.length > 0 && (
           <section className="attachments">

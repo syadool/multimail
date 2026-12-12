@@ -1,17 +1,26 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { HealthResponse } from "@multimail/shared";
-import type { AppBindings } from "./env";
+import type { AppBindings, Env } from "./env";
 import { apiError } from "./errors";
 import { requireAuth } from "./auth";
+import Anthropic from "@anthropic-ai/sdk";
 import { simplePasskeys, type Passkeys } from "./webauthn";
+import { claudeAi, type AiModel } from "./claude";
 import { ai } from "./routes/ai";
 import { auth } from "./routes/auth";
 import { account } from "./routes/account";
 import { sync } from "./routes/sync";
 
-/** Builds the app; tests pass a fake WebAuthn implementation. */
-export function createApp(passkeys: Passkeys = simplePasskeys) {
+/** Claude when an API key is configured; otherwise the AI routes answer 501. */
+const defaultAi = (env: Env) =>
+  env.ANTHROPIC_API_KEY ? claudeAi(new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })) : null;
+
+/** Builds the app; tests pass fake WebAuthn and AI implementations. */
+export function createApp(
+  passkeys: Passkeys = simplePasskeys,
+  aiFor: (env: Env) => AiModel | null = defaultAi,
+) {
   const app = new Hono<AppBindings>();
 
   // Tauri webviews use these origins; dev server for `vite`. The sign-in page is same-origin.
@@ -25,6 +34,7 @@ export function createApp(passkeys: Passkeys = simplePasskeys) {
   );
   app.use("*", async (c, next) => {
     c.set("passkeys", passkeys);
+    c.set("ai", aiFor(c.env));
     await next();
   });
 

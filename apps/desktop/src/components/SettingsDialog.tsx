@@ -6,10 +6,13 @@ import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { formatListDate } from "../lib/format";
 import type { CloudStatus } from "../lib/types";
-import { keys, useCloudStatus, useSettings } from "../hooks";
+import { keys, useAiUsage, useCloudStatus, useSettings } from "../hooks";
 import { useUi } from "../state";
 
-type Tab = "account" | "general";
+type Tab = "account" | "general" | "ai";
+
+/** Keep in sync with AUTO_CLASSIFY_RESERVE in src-tauri/src/ai.rs. */
+const AUTO_CLASSIFY_RESERVE = 10;
 
 export function SettingsDialog() {
   const { t } = useTranslation();
@@ -30,7 +33,7 @@ export function SettingsDialog() {
           <h2>{t("settings.title")}</h2>
         </header>
         <div className="tabs" role="tablist">
-          {(["account", "general"] as const).map((k) => (
+          {(["account", "general", "ai"] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -43,7 +46,7 @@ export function SettingsDialog() {
             </button>
           ))}
         </div>
-        {tab === "account" ? <AccountPanel /> : <GeneralPanel />}
+        {tab === "account" ? <AccountPanel /> : tab === "general" ? <GeneralPanel /> : <AiPanel />}
         <footer>
           <button type="button" onClick={close}>
             {t("settings.close")}
@@ -361,6 +364,65 @@ function GeneralPanel() {
       </label>
       <p className="hint">{t("settings.alwaysLoadImagesHint")}</p>
       <p className="hint">{t("settings.synced")}</p>
+    </div>
+  );
+}
+
+function AiPanel() {
+  const { t, i18n } = useTranslation();
+  const ui = useUi();
+  const qc = useQueryClient();
+  const signedIn = useCloudStatus().data?.signedIn ?? false;
+  const settings = useSettings().data ?? {};
+  const usage = useAiUsage(signedIn);
+
+  const setAuto = async (on: boolean) => {
+    try {
+      await api.updateSettings({ aiAutoClassify: on });
+      await qc.invalidateQueries({ queryKey: keys.settings });
+    } catch (e) {
+      ui.showToast(errorMessage(e, t));
+    }
+  };
+
+  const u = usage.data;
+  return (
+    <div className="panel">
+      <h3>✦ {t("settings.aiTitle")}</h3>
+      {!signedIn && <p className="hint">{t("settings.aiSignedOut")}</p>}
+      {u && (
+        <section className="ai-usage" aria-label={t("settings.aiTitle")}>
+          <p>
+            {t("settings.aiUsage", { used: u.used, limit: u.limit })}
+            {" · "}
+            {t("settings.aiPlan", {
+              plan: u.plan === "pro" ? t("settings.aiPlanPro") : t("settings.aiPlanFree"),
+            })}
+          </p>
+          <meter min={0} max={u.limit} value={u.used} />
+          <p className="hint">
+            {t("settings.aiReset", {
+              time: new Date(u.resetAt).toLocaleString(i18n.language, {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            })}
+          </p>
+        </section>
+      )}
+      <label className="check">
+        <input
+          type="checkbox"
+          disabled={!signedIn}
+          checked={Boolean(settings.aiAutoClassify)}
+          onChange={(e) => void setAuto(e.target.checked)}
+        />
+        <span>{t("settings.aiAutoClassify")}</span>
+      </label>
+      <p className="hint">{t("settings.aiAutoClassifyHint")}</p>
+      <p className="hint">
+        {t("settings.aiAutoClassifyReserve", { count: AUTO_CLASSIFY_RESERVE })}
+      </p>
     </div>
   );
 }

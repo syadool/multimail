@@ -7,7 +7,8 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::accounts::Account;
-use crate::cloud::{self, Device, Me, Passkey};
+use crate::ai::{AiService, DraftOptions};
+use crate::cloud::{self, AiUsage, Device, Me, Passkey, Summary};
 use crate::cloud_sync::{CloudStatus, CloudSync};
 use crate::error::{AppError, AppResult};
 use crate::mail::{MailService, MessageDetail, NewImapAccount, SyncReport};
@@ -17,6 +18,7 @@ use crate::store::{FolderView, MessageListItem, MessageQuery};
 
 pub type Svc<'a> = State<'a, Arc<MailService>>;
 pub type Cloud<'a> = State<'a, Arc<CloudSync>>;
+pub type Ai<'a> = State<'a, Arc<AiService>>;
 
 /// Event emitted after local data changes (sync, flags, moves).
 pub const CHANGED_EVENT: &str = "mail://changed";
@@ -110,10 +112,22 @@ pub async fn remove_account(
 }
 
 #[tauri::command]
-pub async fn sync_now(app: AppHandle, svc: Svc<'_>) -> AppResult<SyncReport> {
+pub async fn sync_now(app: AppHandle, svc: Svc<'_>, ai: Ai<'_>) -> AppResult<SyncReport> {
     let report = svc.sync_all().await;
     notify(&app);
+    spawn_auto_classify(app, ai.inner().clone());
     Ok(report)
+}
+
+/// Runs auto-classify in the background (a no-op unless it is turned on).
+pub fn spawn_auto_classify(app: AppHandle, ai: Arc<AiService>) {
+    tauri::async_runtime::spawn(async move {
+        match ai.auto_classify().await {
+            Ok(0) => {}
+            Ok(_) => notify(&app),
+            Err(e) => log::warn!("auto-classify failed: {e}"),
+        }
+    });
 }
 
 #[tauri::command]
@@ -322,10 +336,16 @@ pub fn get_settings(cloud: Cloud<'_>) -> AppResult<serde_json::Value> {
 pub fn update_settings(
     app: AppHandle,
     cloud: Cloud<'_>,
+    ai: Ai<'_>,
     patch: serde_json::Value,
 ) -> AppResult<serde_json::Value> {
+    let turned_on =
+        patch.get(crate::ai::SETTING_AUTO_CLASSIFY) == Some(&serde_json::Value::Bool(true));
     let v = cloud.update_settings(patch)?;
     notify_cloud(&app);
+    if turned_on {
+        spawn_auto_classify(app, ai.inner().clone());
+    }
     Ok(v)
 }
 
@@ -351,4 +371,65 @@ pub fn delete_draft(app: AppHandle, cloud: Cloud<'_>, id: String) -> AppResult<(
     cloud.delete_draft(&id)?;
     notify_cloud(&app);
     Ok(())
+}
+
+// ---- AI ------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn ai_usage(ai: Ai<'_>) -> AppResult<AiUsage> {
+    ai.usage().await
+}
+
+/// A summary made earlier on this device, without calling the server.
+#[tauri::command]
+pub fn ai_cached_summary(
+    ai: Ai<'_>,
+    account_id: String,
+    id: String,
+    locale: String,
+) -> AppResult<Option<Summary>> {
+    ai.cached_summary(&account_id, &id, &locale)
+}
+
+#[tauri::command]
+pub async fn ai_summarize(
+    ai: Ai<'_>,
+    account_id: String,
+    id: String,
+    locale: String,
+    refresh: Option<bool>,
+) -> AppResult<Summary> {
+    ai.summarize(&account_id, &id, &locale, refresh.unwrap_or(false))
+        .await
+}
+
+#[tauri::command]
+pub async fn ai_draft(
+    ai: Ai<'_>,
+    account_id: String,
+    id: String,
+    locale: String,
+    options: DraftOptions,
+) -> AppResult<String> {
+    ai.draft(&account_id, &id, &locale, &options).await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageRef {
+    account_id: String,
+    id: String,
+}
+
+#[tauri::command]
+pub async fn ai_classify(
+    app: AppHandle,
+    ai: Ai<'_>,
+    messages: Vec<MessageRef>,
+    locale: String,
+) -> AppResult<usize> {
+    let ids: Vec<(String, String)> = messages.into_iter().map(|m| (m.account_id, m.id)).collect();
+    let n = ai.classify(&ids, &locale).await?;
+    notify(&app);
+    Ok(n)
 }

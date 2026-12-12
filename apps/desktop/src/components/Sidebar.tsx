@@ -97,7 +97,11 @@ export function Sidebar() {
           </button>
         </li>
         <li>
-          <button type="button" className="nav-item" disabled title={t("ai.comingSoon")}>
+          <button
+            type="button"
+            className={ui.view.kind === "priority" ? "nav-item active" : "nav-item"}
+            onClick={() => ui.setView({ kind: "priority" })}
+          >
             <span>✦ {t("nav.priority")}</span>
           </button>
         </li>

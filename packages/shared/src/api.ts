@@ -16,6 +16,7 @@ export const ApiError = z.object({
       "payload_too_large",
       "unauthorized",
       "quota_exceeded",
+      "ai_refused",
       "not_implemented",
       "upstream_error",
       "internal",

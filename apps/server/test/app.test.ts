@@ -24,26 +24,6 @@ describe("server", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("bad_request");
   });
 
-  it("returns 501 for valid but unimplemented AI calls", async () => {
-    const { tokens } = await signUp();
-    const res = await call("/v1/ai/summarize", {
-      method: "POST",
-      token: tokens.accessToken,
-      json: {
-        locale: "ja",
-        thread: [
-          {
-            from: { email: "a@example.com" },
-            date: "2026-12-01T09:00:00+09:00",
-            subject: "s",
-            bodyText: "b",
-          },
-        ],
-      },
-    });
-    expect(res.status).toBe(501);
-  });
-
   it("returns JSON 404s", async () => {
     const res = await call("/nope");
     expect(res.status).toBe(404);

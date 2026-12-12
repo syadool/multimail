@@ -33,7 +33,9 @@ describe("App (mock backend)", () => {
       "Re: 年末の打ち上げ",
     ]);
     // Unread count badge on the unified inbox.
-    expect(screen.getByRole("button", { name: /統合受信箱/ }).textContent).toContain("1");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /統合受信箱/ }).textContent).toContain("1"),
+    );
   });
 
   it("opens a message, marks it read, and prefills a reply", async () => {

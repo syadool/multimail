@@ -4,6 +4,9 @@
 import type { Draft } from "./compose";
 import type {
   Account,
+  AiLabel,
+  DraftOptions,
+  Summary,
   CloudStatus,
   Device,
   DraftRecord,
@@ -18,7 +21,7 @@ import type {
   OutgoingMessage,
 } from "./types";
 
-interface MockMessage extends MessageListItem {
+interface MockMessage extends Omit<MessageListItem, "ai"> {
   folder: string;
   text: string;
   html?: string;
@@ -106,7 +109,13 @@ function initialState() {
   };
   const settings: Settings = {};
   const drafts: DraftRecord<Draft>[] = [];
-  return { accounts, folders, messages, cloud, settings, drafts };
+  const ai = {
+    labels: new Map<string, AiLabel>(),
+    summaries: new Map<string, Summary>(),
+    used: 0,
+    limit: 30,
+  };
+  return { accounts, folders, messages, cloud, settings, drafts, ai };
 }
 
 let state = initialState();
@@ -120,6 +129,58 @@ export function resetMock() {
 export function mockNeedsAuth(accountId: string) {
   const a = state.accounts.find((x) => x.id === accountId);
   if (a) a.needs_auth = true;
+}
+
+/** Set today's AI call count (tests, demos). */
+export function mockAiUsed(used: number) {
+  state.ai.used = used;
+}
+
+const msgKey = (accountId: unknown, id: unknown) => `${String(accountId)}/${String(id)}`;
+
+/** One AI call against the daily quota. */
+function spendAi() {
+  requireUser();
+  if (state.ai.used >= state.ai.limit) {
+    throw { kind: "quota_exceeded", message: "daily AI limit reached" };
+  }
+  state.ai.used += 1;
+}
+
+function mockLabel(m: MockMessage): AiLabel {
+  if (/news|weekly/i.test(m.from.email + m.subject))
+    return { category: "newsletter", priority: 1, reason: "定期配信のニュースレター" };
+  if (/ください|でしょうか|\?|？/.test(m.text))
+    return { category: "action", priority: 4, reason: "返事や対応を求めています" };
+  return { category: "important", priority: 3, reason: "知り合いからの個人的なメール" };
+}
+
+function mockSummary(m: MockMessage, locale: string): Summary {
+  const name = m.from.name ?? m.from.email;
+  return locale === "ja"
+    ? {
+        summary: `${name}さんから「${m.subject}」についての連絡です。${m.snippet}`,
+        actionItems: /ください|でしょうか/.test(m.text) ? [`${name}さんに返信する`] : [],
+        deadline: null,
+      }
+    : {
+        summary: `${name} wrote about “${m.subject}”. ${m.snippet}`,
+        actionItems: [],
+        deadline: null,
+      };
+}
+
+function mockDraft(m: MockMessage, o: DraftOptions): string {
+  const name = m.from.name ?? m.from.email;
+  const lines: Record<DraftOptions["intent"], string> = {
+    accept: "ご依頼の件、承知いたしました。",
+    decline: "せっかくのお申し出ですが、今回は見送らせてください。",
+    schedule: "打ち合わせの日程ですが、[日時] はいかがでしょうか。",
+    thank: "ご連絡ありがとうございます。",
+    ask: "いくつか確認させてください。[質問]",
+    custom: o.instructions ?? "",
+  };
+  return `${name}様\n\nお世話になっております。\n${lines[o.intent]}\n\nよろしくお願いいたします。`;
 }
 
 function cloudStatus(): CloudStatus {
@@ -149,6 +210,10 @@ function list(q: MessageQuery): MessageListItem[] {
     .filter((m) => !q.accountId || m.account_id === q.accountId)
     .filter((m) => !q.folderId || m.folder === q.folderId)
     .filter((m) => !q.role || folderRole(m.account_id, m.folder) === q.role)
+    .map((m) => ({ m, ai: state.ai.labels.get(msgKey(m.account_id, m.id)) ?? null }))
+    .filter(({ ai }) => !q.category || ai?.category === q.category)
+    .filter(({ ai }) => !q.minPriority || (ai?.priority ?? 0) >= q.minPriority)
+    .map(({ m, ai }) => ({ ...m, ai }))
     .filter(
       (m) =>
         !s ||
@@ -349,6 +414,43 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
     case "delete_draft":
       state.drafts = state.drafts.filter((d) => d.id !== args.id);
       return r(undefined);
+    case "ai_usage":
+      requireUser();
+      return r({
+        plan: "free",
+        used: state.ai.used,
+        limit: state.ai.limit,
+        resetAt: Math.ceil(Date.now() / 86400e3) * 86400e3,
+      });
+    case "ai_cached_summary":
+      return r(state.ai.summaries.get(`${msgKey(args.accountId, args.id)}/${args.locale}`) ?? null);
+    case "ai_summarize": {
+      const key = `${msgKey(args.accountId, args.id)}/${args.locale}`;
+      const cached = state.ai.summaries.get(key);
+      if (cached && !args.refresh) return r(cached);
+      const m = find(args.accountId, args.id);
+      spendAi();
+      const s = mockSummary(m, String(args.locale));
+      state.ai.summaries.set(key, s);
+      return r(s);
+    }
+    case "ai_draft": {
+      const m = find(args.accountId, args.id);
+      spendAi();
+      return r(mockDraft(m, args.options as DraftOptions));
+    }
+    case "ai_classify": {
+      const refs = args.messages as { accountId: string; id: string }[];
+      spendAi();
+      let n = 0;
+      for (const ref of refs) {
+        const m = state.messages.find((x) => x.account_id === ref.accountId && x.id === ref.id);
+        if (!m) continue;
+        state.ai.labels.set(msgKey(m.account_id, m.id), mockLabel(m));
+        n++;
+      }
+      return r(n);
+    }
     case "app_info":
       return r({ version: "mock", providers: ["gmail", "outlook", "imap"] });
     default:

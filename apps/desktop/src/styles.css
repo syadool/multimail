@@ -652,3 +652,152 @@ button.danger {
   margin-right: auto;
   align-self: center;
 }
+
+/* ---- AI assist ---- */
+:root {
+  --ai: #8250df;
+  --ai-soft: #fbefff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ai: #ab7df8;
+    --ai-soft: #22183a;
+  }
+}
+button.ai {
+  color: var(--ai);
+}
+.ai-card {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ai);
+  border-radius: 8px;
+  background: var(--ai-soft);
+}
+.ai-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ai-card h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ai);
+}
+.ai-card h4 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+}
+.ai-card p {
+  margin: 8px 0 0;
+  line-height: 1.6;
+}
+.ai-card ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.ai-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1;
+}
+.chip {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip.active {
+  border-color: var(--ai);
+  background: var(--ai-soft);
+  color: var(--ai);
+}
+.chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.view-hint {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.cat {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 18px;
+  background: var(--hover);
+  color: var(--muted);
+}
+.cat-important {
+  background: #fff1e5;
+  color: #bc4c00;
+}
+.cat-action {
+  background: #ffebe9;
+  color: #cf222e;
+}
+.cat-newsletter,
+.cat-social {
+  background: #ddf4ff;
+  color: #0969da;
+}
+@media (prefers-color-scheme: dark) {
+  .cat-important {
+    background: #3d2410;
+    color: #f0883e;
+  }
+  .cat-action {
+    background: #3c1618;
+    color: #ff7b72;
+  }
+  .cat-newsletter,
+  .cat-social {
+    background: #121d2f;
+    color: #4493f8;
+  }
+}
+.ai-reply {
+  width: min(520px, 92vw);
+}
+.ai-reply .intents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.ai-reply .intents legend {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ai-reply label.chip {
+  display: inline-block;
+  position: relative;
+  margin: 0;
+}
+.ai-reply textarea {
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+}
+.ai-usage meter {
+  width: 100%;
+  height: 10px;
+}
