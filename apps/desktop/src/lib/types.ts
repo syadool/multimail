@@ -1,0 +1,130 @@
+// Mirrors of the Rust types serialized by Tauri commands (snake_case fields).
+
+export type ProviderKind = "gmail" | "outlook" | "imap";
+export type FolderRole = "inbox" | "sent" | "drafts" | "archive" | "trash" | "spam" | "other";
+export type Security = "tls" | "starttls" | "none";
+
+export interface Address {
+  name: string | null;
+  email: string;
+}
+
+export interface ServerSettings {
+  host: string;
+  port: number;
+  security: Security;
+}
+
+export interface ImapSettings {
+  imap: ServerSettings;
+  smtp: ServerSettings;
+  username: string;
+}
+
+export interface Account {
+  id: string;
+  kind: ProviderKind;
+  email: string;
+  display_name: string | null;
+  imap: ImapSettings | null;
+}
+
+export interface FolderView {
+  account_id: string;
+  id: string;
+  name: string;
+  role: FolderRole;
+  unread: number;
+  total: number;
+}
+
+export interface MessageListItem {
+  account_id: string;
+  id: string;
+  thread_id: string | null;
+  from: Address;
+  subject: string;
+  snippet: string;
+  date: string;
+  unread: boolean;
+  flagged: boolean;
+}
+
+export interface AttachmentInfo {
+  index: number;
+  filename: string;
+  content_type: string;
+  size: number;
+}
+
+export interface ParsedMessage {
+  message_id: string | null;
+  in_reply_to: string | null;
+  references: string[];
+  from: Address | null;
+  to: Address[];
+  cc: Address[];
+  subject: string;
+  date: string | null;
+  text: string | null;
+  html: string | null;
+  attachments: AttachmentInfo[];
+}
+
+export interface MessageDetail {
+  account_id: string;
+  summary: MessageListItem & { account_id?: string };
+  parsed: ParsedMessage;
+}
+
+export interface OutgoingMessage {
+  to: Address[];
+  cc: Address[];
+  bcc: Address[];
+  subject: string;
+  body_text: string;
+  body_html?: string | null;
+  in_reply_to?: string | null;
+  references?: string[];
+}
+
+export interface MessageQuery {
+  accountId?: string;
+  folderId?: string;
+  role?: FolderRole;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface NewImapAccount {
+  email: string;
+  displayName: string | null;
+  settings: ImapSettings;
+  password: string;
+}
+
+export interface SyncReport {
+  accounts: number;
+  new_messages: number;
+  errors: [string, string][];
+}
+
+/** Error shape produced by the Rust `AppError` serializer. */
+export interface AppError {
+  kind:
+    | "auth_required"
+    | "network"
+    | "provider"
+    | "storage"
+    | "secret"
+    | "not_found"
+    | "invalid"
+    | "oauth_not_configured"
+    | "other";
+  message: string;
+}
+
+export function isAppError(e: unknown): e is AppError {
+  return typeof e === "object" && e !== null && "kind" in e && "message" in e;
+}

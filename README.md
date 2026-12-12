@@ -34,6 +34,27 @@ pnpm dev:desktop   # Tauri アプリを起動（Vite dev server も起動）
 pnpm dev:server    # Workers をローカル起動（http://localhost:8787）
 ```
 
+### Gmail / Outlook のサインイン（OAuth）
+
+Gmail と Outlook は OAuth でサインインします。開発者がそれぞれのクライアントを登録し、
+ビルド時（または実行時）に環境変数で渡します。値はアプリに埋め込まれるため秘密情報ではありません。
+
+| 変数                                                            | 取得元                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MULTIMAIL_GOOGLE_CLIENT_ID` / `MULTIMAIL_GOOGLE_CLIENT_SECRET` | Google Cloud Console → OAuth クライアント ID（種類: デスクトップアプリ）。Gmail API を有効化し、スコープ `gmail.modify` と `gmail.send` を同意画面に追加                                                                                                                            |
+| `MULTIMAIL_MS_CLIENT_ID`                                        | Microsoft Entra 管理センター → アプリの登録（サポートされるアカウント: 任意の組織 + 個人アカウント）。プラットフォーム「モバイルとデスクトップ」にリダイレクト URI `http://localhost/callback` を追加。API のアクセス許可 `Mail.ReadWrite` `Mail.Send` `User.Read` `offline_access` |
+
+```bash
+MULTIMAIL_GOOGLE_CLIENT_ID=... MULTIMAIL_GOOGLE_CLIENT_SECRET=... MULTIMAIL_MS_CLIENT_ID=... pnpm dev:desktop
+```
+
+未設定の場合、Gmail / Outlook の追加はエラーになります（IMAP は使えます）。
+
+### ブラウザだけで UI を触る
+
+`pnpm --filter @multimail/desktop dev` を実行して http://localhost:1420 を開くと、
+Tauri の外ではモックのバックエンド（サンプルメール）で UI が動きます。
+
 サーバーのシークレットは `apps/server/.dev.vars.example` を `.dev.vars` にコピーして設定します。
 D1 のローカルマイグレーション:
 
@@ -51,10 +72,20 @@ pnpm typecheck && pnpm test && pnpm format:check
 cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
+IMAP/SMTP の結合テストは GreenMail を起動して `MULTIMAIL_GREENMAIL=1` で実行します（CI では自動）:
+
+```bash
+docker run --rm -p 3025:3025 -p 3143:3143 -e GREENMAIL_OPTS="-Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.users=test:pw@localhost -Dgreenmail.hostname=0.0.0.0" greenmail/standalone:2.1.9
+```
+
+```bash
+cd apps/desktop/src-tauri && MULTIMAIL_GREENMAIL=1 cargo test --test imap_greenmail
+```
+
 ## ロードマップ
 
-1. 基盤（モノレポ・Tauri/Workers 雛形・i18n・CI）← いまここ
-2. メール基盤（IMAP/SMTP → Gmail → Outlook、ローカルキャッシュ、統合受信箱）
+1. 基盤（モノレポ・Tauri/Workers 雛形・i18n・CI）✓
+2. メール基盤（IMAP/SMTP・Gmail・Outlook、ローカルキャッシュ、統合受信箱、作成/返信/転送）✓
 3. サーバーのアカウント・同期
 4. AI（要約 → 返信下書き → 自動分類）
 5. 課金（Stripe、無料枠 + 月額）

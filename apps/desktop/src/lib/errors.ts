@@ -1,0 +1,18 @@
+import type { TFunction } from "i18next";
+import { isAppError } from "./types";
+
+export function errorMessage(e: unknown, t: TFunction): string {
+  if (isAppError(e)) {
+    switch (e.kind) {
+      case "auth_required":
+        return t("errors.auth_required");
+      case "network":
+        return t("errors.network", { message: e.message });
+      case "oauth_not_configured":
+        return t("errors.oauth_not_configured", { message: e.message });
+      default:
+        return t("errors.generic", { message: e.message });
+    }
+  }
+  return t("errors.generic", { message: e instanceof Error ? e.message : String(e) });
+}
