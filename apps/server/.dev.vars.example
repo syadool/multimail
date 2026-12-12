@@ -1,4 +1,7 @@
 ANTHROPIC_API_KEY=
-JWT_SECRET=change-me
+# At least 32 characters: openssl rand -base64 48
+JWT_SECRET=
+# 32 bytes, base64: openssl rand -base64 32
+SYNC_KEK=
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=

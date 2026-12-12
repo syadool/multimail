@@ -1,8 +1,15 @@
 // In-memory backend used when the UI runs outside Tauri (browser dev server,
 // unit tests, screenshots). It implements just enough of the command surface.
 
+import type { Draft } from "./compose";
 import type {
   Account,
+  CloudStatus,
+  Device,
+  DraftRecord,
+  Me,
+  Passkey,
+  Settings,
   FolderView,
   MessageDetail,
   MessageListItem,
@@ -20,8 +27,22 @@ interface MockMessage extends MessageListItem {
 
 function initialState() {
   const accounts: Account[] = [
-    { id: "work", kind: "gmail", email: "taro@example.com", display_name: "山田 太郎", imap: null },
-    { id: "home", kind: "imap", email: "taro@example.jp", display_name: null, imap: null },
+    {
+      id: "work",
+      kind: "gmail",
+      email: "taro@example.com",
+      display_name: "山田 太郎",
+      imap: null,
+      needs_auth: false,
+    },
+    {
+      id: "home",
+      kind: "imap",
+      email: "taro@example.jp",
+      display_name: null,
+      imap: null,
+      needs_auth: false,
+    },
   ];
   const folders: Omit<FolderView, "unread" | "total">[] = [
     { account_id: "work", id: "INBOX", name: "INBOX", role: "inbox" },
@@ -77,7 +98,15 @@ function initialState() {
       flagged: false,
     },
   ];
-  return { accounts, folders, messages };
+  const cloud = {
+    user: null as Me | null,
+    lastSyncAt: null as number | null,
+    devices: [] as Device[],
+    passkeys: [] as Passkey[],
+  };
+  const settings: Settings = {};
+  const drafts: DraftRecord<Draft>[] = [];
+  return { accounts, folders, messages, cloud, settings, drafts };
 }
 
 let state = initialState();
@@ -85,6 +114,27 @@ let state = initialState();
 /** Reset mock data (tests). */
 export function resetMock() {
   state = initialState();
+}
+
+/** Mark an account as needing credentials, as if synced from another device (tests, demos). */
+export function mockNeedsAuth(accountId: string) {
+  const a = state.accounts.find((x) => x.id === accountId);
+  if (a) a.needs_auth = true;
+}
+
+function cloudStatus(): CloudStatus {
+  return {
+    signedIn: state.cloud.user !== null,
+    user: state.cloud.user,
+    lastSyncAt: state.cloud.lastSyncAt,
+    lastError: null,
+    serverUrl: "http://localhost:8787/",
+  };
+}
+
+function requireUser(): Me {
+  if (!state.cloud.user) throw { kind: "not_signed_in", message: "not signed in" };
+  return state.cloud.user;
 }
 
 const delay = () => new Promise((r) => setTimeout(r, 0));
@@ -190,6 +240,7 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
         email: input.email,
         display_name: input.displayName,
         imap: input.settings,
+        needs_auth: false,
       };
       state.accounts.push(a);
       state.folders.push({ account_id: a.id, id: "INBOX", name: "Inbox", role: "inbox" });
@@ -203,6 +254,101 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       return r(undefined);
     case "sync_now":
       return r({ accounts: state.accounts.length, new_messages: 0, errors: [] });
+    case "reauth_account": {
+      const a = state.accounts.find((x) => x.id === args.accountId);
+      if (!a) throw { kind: "not_found", message: "account" };
+      if (a.kind === "imap" && !args.password)
+        throw { kind: "invalid", message: "password is required" };
+      if (a.kind !== "imap")
+        throw {
+          kind: "oauth_not_configured",
+          message: "OAuth is only available in the desktop app",
+        };
+      a.needs_auth = false;
+      return r(a);
+    }
+    case "cloud_status":
+      return r(cloudStatus());
+    case "cloud_sign_in": {
+      const now = Date.now();
+      state.cloud.user = { id: "u1", displayName: "山田 太郎", locale: "ja", createdAt: now };
+      state.cloud.lastSyncAt = now;
+      state.cloud.devices = [
+        { id: "d1", name: "taro-mac (macOS)", createdAt: now, lastSeenAt: now, current: true },
+        {
+          id: "d2",
+          name: "office-pc (Windows)",
+          createdAt: now - 86400e3 * 30,
+          lastSeenAt: now - 86400e3 * 2,
+          current: false,
+        },
+      ];
+      state.cloud.passkeys = [
+        { id: "k1", name: "Mac", createdAt: now - 86400e3 * 30, lastUsedAt: now },
+      ];
+      return r(state.cloud.user);
+    }
+    case "cloud_sign_out":
+      state.cloud.user = null;
+      return r(undefined);
+    case "cloud_sync_now":
+      requireUser();
+      state.cloud.lastSyncAt = Date.now();
+      return r(cloudStatus());
+    case "cloud_update_profile":
+      requireUser();
+      state.cloud.user = { ...state.cloud.user!, displayName: String(args.displayName) };
+      return r(state.cloud.user);
+    case "cloud_delete_account":
+      requireUser();
+      state.cloud.user = null;
+      return r(undefined);
+    case "list_devices":
+      requireUser();
+      return r(state.cloud.devices);
+    case "revoke_device":
+      requireUser();
+      state.cloud.devices = state.cloud.devices.filter((d) => d.id !== args.deviceId);
+      return r(undefined);
+    case "list_passkeys":
+      requireUser();
+      return r(state.cloud.passkeys);
+    case "remove_passkey":
+      requireUser();
+      if (state.cloud.passkeys.length <= 1)
+        throw { kind: "invalid", message: "Cannot remove the last passkey" };
+      state.cloud.passkeys = state.cloud.passkeys.filter((k) => k.id !== args.passkeyId);
+      return r(undefined);
+    case "add_passkey": {
+      requireUser();
+      const now = Date.now();
+      state.cloud.passkeys.push({
+        id: `k${now}`,
+        name: "iPhone",
+        createdAt: now,
+        lastUsedAt: null,
+      });
+      return r(undefined);
+    }
+    case "get_settings":
+      return r({ ...state.settings });
+    case "update_settings": {
+      for (const [k, v] of Object.entries(args.patch as Record<string, unknown>)) {
+        if (v === null) delete state.settings[k];
+        else state.settings[k] = v;
+      }
+      return r({ ...state.settings });
+    }
+    case "list_drafts":
+      return r([...state.drafts].sort((a, b) => b.updatedAt - a.updatedAt));
+    case "save_draft": {
+      const rec = { id: String(args.id), updatedAt: Date.now(), data: args.data as Draft };
+      state.drafts = [...state.drafts.filter((d) => d.id !== rec.id), rec];
+      return r(rec);
+    }
+    case "delete_draft":
+      state.drafts = state.drafts.filter((d) => d.id !== args.id);
+      return r(undefined);
     case "app_info":
       return r({ version: "mock", providers: ["gmail", "outlook", "imap"] });
     default:

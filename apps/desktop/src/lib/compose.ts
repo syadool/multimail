@@ -4,6 +4,8 @@ import { formatAddress } from "./address";
 export type ComposeMode = "new" | "reply" | "replyAll" | "forward";
 
 export interface Draft {
+  /** Stable id; drafts are autosaved and synced under it. */
+  id: string;
   accountId: string;
   to: string;
   cc: string;
@@ -36,8 +38,20 @@ function sameEmail(a: Address, email: string) {
   return a.email.toLowerCase() === email.toLowerCase();
 }
 
+export function newDraftId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `d-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** Whether a draft holds anything worth keeping. */
+export function isBlank(d: Draft): boolean {
+  return !d.to.trim() && !d.cc.trim() && !d.bcc.trim() && !d.subject.trim() && !d.body.trim();
+}
+
 export function emptyDraft(accountId: string): Draft {
   return {
+    id: newDraftId(),
     accountId,
     to: "",
     cc: "",

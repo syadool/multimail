@@ -1,5 +1,7 @@
 {
-  "app": { "name": "multimail" },
+  "app": {
+    "name": "multimail"
+  },
   "nav": {
     "unifiedInbox": "統合受信箱",
     "priority": "優先",
@@ -59,7 +61,10 @@
     "showCcBcc": "Cc/Bcc",
     "invalidAddresses": "メールアドレスの形式が正しくありません: {{list}}",
     "noRecipients": "宛先を入力してください",
-    "sent": "送信しました"
+    "sent": "送信しました",
+    "draftSaved": "下書きを保存しました",
+    "close": "閉じる",
+    "closeHint": "下書きに保存して閉じます"
   },
   "addAccount": {
     "title": "アカウントを追加",
@@ -85,12 +90,82 @@
     "connecting": "接続を確認中…",
     "cancel": "キャンセル"
   },
-  "ai": { "summarize": "要約", "draftReply": "AIで返信", "comingSoon": "近日公開" },
+  "ai": {
+    "summarize": "要約",
+    "draftReply": "AIで返信",
+    "comingSoon": "近日公開"
+  },
   "errors": {
     "auth_required": "認証が必要です。パスワードまたはサインインを確認してください。",
     "network": "ネットワークエラー: {{message}}",
     "oauth_not_configured": "このビルドでは {{message}}",
-    "generic": "エラー: {{message}}"
+    "generic": "エラー: {{message}}",
+    "not_signed_in": "multimail からサインアウトされました。設定からもう一度サインインしてください。",
+    "cloud": "multimail サーバー: {{message}}"
   },
-  "settings": { "language": "言語" }
+  "settings": {
+    "language": "言語",
+    "title": "設定",
+    "tabs": {
+      "account": "multimail アカウント",
+      "general": "一般"
+    },
+    "close": "閉じる",
+    "alwaysLoadImages": "外部画像を常に表示する",
+    "alwaysLoadImagesHint": "オフのときは、送信者に開封を知られないよう外部画像をブロックします。",
+    "synced": "これらの設定は、サインイン中の端末間で同期されます。"
+  },
+  "drafts": {
+    "empty": "下書きはありません",
+    "emptyHint": "作成中のメールは自動で保存され、ここに表示されます。",
+    "noRecipient": "（宛先なし）",
+    "noSubject": "（件名なし）"
+  },
+  "reauth": {
+    "title": "アカウントを再接続",
+    "lead": "{{email}} に接続するための認証情報がこの端末にありません。パスワードやトークンは端末間で同期されないため、この端末で一度だけ入力してください。",
+    "submit": "接続",
+    "done": "{{email}} に接続しました",
+    "needed": "この端末での認証が必要です",
+    "reconnect": "再接続"
+  },
+  "cloud": {
+    "signInToSync": "サインインして同期",
+    "pitch": "multimail アカウントにサインインすると、複数の端末で同じ環境を使えます。",
+    "benefitSync": "設定・接続アカウントの一覧・下書きを端末間で同期します",
+    "benefitAi": "AI アシスト（要約・返信下書き・自動分類）を使えるようになります（近日公開）",
+    "benefitPrivacy": "メールのパスワードやトークンはこの端末から外に出ません",
+    "signIn": "パスキーでサインイン / 新規登録",
+    "signInHint": "ブラウザが開きます。パスワードは不要で、端末の指紋認証・顔認証・PIN などで本人確認します。",
+    "waiting": "ブラウザでのサインインを待っています…",
+    "signedIn": "サインインしました",
+    "signedOut": "サインアウトしました",
+    "displayName": "表示名",
+    "save": "保存",
+    "saved": "保存しました",
+    "lastSync": "最終同期: {{when}}",
+    "syncedAt": "同期済み {{when}}",
+    "neverSynced": "まだ同期していません",
+    "syncError": "同期できませんでした: {{message}}",
+    "syncFailedShort": "同期エラー",
+    "syncNow": "今すぐ同期",
+    "whatSyncs": "同期されるもの: 設定、接続アカウントの一覧（サーバー設定のみ）、下書き。サーバーではユーザーごとの鍵で暗号化して保存します。",
+    "passkeys": "パスキー",
+    "addPasskey": "パスキーを追加",
+    "addPasskeyOpened": "ブラウザでパスキーを追加してください",
+    "removePasskeyConfirm": "パスキー「{{name}}」を削除しますか？",
+    "lastPasskey": "最後のパスキーは削除できません",
+    "passkeyHint": "スマートフォンなど別の端末のパスキーも追加しておくと、端末をなくしてもサインインできます。",
+    "created": "{{when}} に作成",
+    "remove": "削除",
+    "devices": "サインイン中の端末",
+    "thisDevice": "この端末",
+    "lastSeen": "最終利用 {{when}}",
+    "revoke": "サインアウトさせる",
+    "revokeConfirm": "「{{name}}」をサインアウトさせますか？",
+    "signOut": "サインアウト",
+    "deleteAccount": "アカウントを削除",
+    "deleteConfirm": "multimail アカウントを削除しますか？サーバー上の同期データはすべて削除されます。この端末のメールとアカウント設定は残ります。",
+    "deleted": "アカウントを削除しました"
+  }
 }

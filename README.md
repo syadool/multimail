@@ -16,7 +16,8 @@ Claude によるスレッド要約・返信下書き・自動分類を提供し�
 
 - メールの取得・送信は端末から各プロバイダへ直接行い、認証トークンは OS のキーチェーンにのみ保存する。
 - AI 呼び出しはサーバー経由（利用量の計測・無料枠・サブスク判定）。
-- 設定・AI の分類/要約結果・下書きはサーバーで同期する。
+- multimail 自体へのログインはパスキーのみ（パスワードなし）。システムブラウザでサーバーのページを開き、ループバック + PKCE でアプリに戻る。
+- 設定・接続アカウントの一覧（サーバー設定のみ）・下書きはサーバーで同期する（AES-GCM、ユーザー別の鍵）。メールのパスワードやトークンは同期しない。
 
 ## 開発
 
@@ -50,17 +51,40 @@ MULTIMAIL_GOOGLE_CLIENT_ID=... MULTIMAIL_GOOGLE_CLIENT_SECRET=... MULTIMAIL_MS_C
 
 未設定の場合、Gmail / Outlook の追加はエラーになります（IMAP は使えます）。
 
-### ブラウザだけで UI を触る
+### サーバー（パスキーでのログインと同期）
 
-`pnpm --filter @multimail/desktop dev` を実行して http://localhost:1420 を開くと、
-Tauri の外ではモックのバックエンド（サンプルメール）で UI が動きます。
-
-サーバーのシークレットは `apps/server/.dev.vars.example` を `.dev.vars` にコピーして設定します。
-D1 のローカルマイグレーション:
+```bash
+cp apps/server/.dev.vars.example apps/server/.dev.vars   # JWT_SECRET と SYNC_KEK を設定（コメントの openssl コマンドで生成）
+```
 
 ```bash
 pnpm --filter @multimail/server db:migrate:local
 ```
+
+```bash
+pnpm dev:server    # ログインページ（/auth/）をビルドしてから http://localhost:8787 で起動
+```
+
+デスクトップアプリの接続先は `MULTIMAIL_SERVER_URL`（既定 `http://localhost:8787`）です。
+設定 → multimail アカウント → 「パスキーでサインイン」でブラウザが開きます。
+WebAuthn の RP は `wrangler.toml` の `RP_ID` / `RP_ORIGIN` で、本番ドメインは公開前に決めます。
+
+ログインページを本物の WebAuthn で確かめるスクリプト（Chromium の仮想認証器を使用、要 Playwright）:
+
+```bash
+node apps/server/e2e/passkey.cjs
+```
+
+その出力のリフレッシュトークンを使うと、デスクトップの同期エンジンを実サーバーに対して動かせます:
+
+```bash
+cd apps/desktop/src-tauri && MULTIMAIL_CLOUD_TEST_URL=http://localhost:8787 MULTIMAIL_CLOUD_TEST_RT_A=... MULTIMAIL_CLOUD_TEST_RT_B=... cargo test --test cloud_server
+```
+
+### ブラウザだけで UI を触る
+
+`pnpm --filter @multimail/desktop dev` を実行して http://localhost:1420 を開くと、
+Tauri の外ではモックのバックエンド（サンプルメール）で UI が動きます。
 
 ### チェック
 
@@ -86,7 +110,8 @@ cd apps/desktop/src-tauri && MULTIMAIL_GREENMAIL=1 cargo test --test imap_greenm
 
 1. 基盤（モノレポ・Tauri/Workers 雛形・i18n・CI）✓
 2. メール基盤（IMAP/SMTP・Gmail・Outlook、ローカルキャッシュ、統合受信箱、作成/返信/転送）✓
-3. サーバーのアカウント・同期
+3. サーバーのアカウント・同期（パスキー、端末管理、設定・アカウント一覧・下書きの同期）✓
+   - 未対応: メールによるアカウント復旧（パスキーを複数登録して備える）、本番 RP ドメイン、Cloudflare Rate Limiting
 4. AI（要約 → 返信下書き → 自動分類）
 5. 課金（Stripe、無料枠 + 月額）
 6. 公開準備（署名・自動更新・Google/Microsoft の審査・ポリシー類）

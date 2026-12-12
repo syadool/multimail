@@ -8,6 +8,10 @@ export function errorMessage(e: unknown, t: TFunction): string {
         return t("errors.auth_required");
       case "network":
         return t("errors.network", { message: e.message });
+      case "not_signed_in":
+        return t("errors.not_signed_in");
+      case "cloud":
+        return t("errors.cloud", { message: e.message });
       case "oauth_not_configured":
         return t("errors.oauth_not_configured", { message: e.message });
       default:

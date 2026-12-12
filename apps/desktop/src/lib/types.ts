@@ -27,6 +27,8 @@ export interface Account {
   email: string;
   display_name: string | null;
   imap: ImapSettings | null;
+  /** Credentials missing (synced from another device) or rejected. */
+  needs_auth: boolean;
 }
 
 export interface FolderView {
@@ -121,10 +123,57 @@ export interface AppError {
     | "not_found"
     | "invalid"
     | "oauth_not_configured"
+    | "not_signed_in"
+    | "cloud"
     | "other";
   message: string;
 }
 
 export function isAppError(e: unknown): e is AppError {
   return typeof e === "object" && e !== null && "kind" in e && "message" in e;
+}
+
+// ---- multimail account and sync (camelCase: these mirror server types) ----
+
+export interface Me {
+  id: string;
+  displayName: string;
+  locale: string;
+  createdAt: number;
+}
+
+export interface CloudStatus {
+  signedIn: boolean;
+  user: Me | null;
+  lastSyncAt: number | null;
+  lastError: string | null;
+  serverUrl: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastSeenAt: number;
+  current: boolean;
+}
+
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+/** Synced app settings. Unknown keys from newer versions are preserved. */
+export interface Settings {
+  locale?: "ja" | "en";
+  alwaysLoadImages?: boolean;
+  [key: string]: unknown;
+}
+
+export interface DraftRecord<T = unknown> {
+  id: string;
+  updatedAt: number;
+  data: T;
 }

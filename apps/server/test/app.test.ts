@@ -1,56 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { app } from "../src/index";
-import type { Env } from "../src/env";
-
-const env = { APP_VERSION: "test" } as Env;
+import { call, signUp } from "./helpers";
 
 describe("server", () => {
   it("GET /health", async () => {
-    const res = await app.request("/health", {}, env);
+    const res = await call("/health");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: "ok", version: "test" });
+    expect(await res.json()).toMatchObject({ status: "ok" });
+  });
+
+  it("AI routes need a signed-in user", async () => {
+    const res = await call("/v1/ai/summarize", { method: "POST", json: {} });
+    expect(res.status).toBe(401);
   });
 
   it("validates AI request bodies", async () => {
-    const res = await app.request(
-      "/v1/ai/summarize",
-      {
-        method: "POST",
-        body: JSON.stringify({ locale: "xx" }),
-        headers: { "Content-Type": "application/json" },
-      },
-      env,
-    );
+    const { tokens } = await signUp();
+    const res = await call("/v1/ai/summarize", {
+      method: "POST",
+      json: { locale: "xx" },
+      token: tokens.accessToken,
+    });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("bad_request");
   });
 
   it("returns 501 for valid but unimplemented AI calls", async () => {
-    const body = {
-      locale: "ja",
-      thread: [
-        {
-          from: { email: "a@example.com" },
-          date: "2026-12-01T09:00:00+09:00",
-          subject: "s",
-          bodyText: "b",
-        },
-      ],
-    };
-    const res = await app.request(
-      "/v1/ai/summarize",
-      {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
+    const { tokens } = await signUp();
+    const res = await call("/v1/ai/summarize", {
+      method: "POST",
+      token: tokens.accessToken,
+      json: {
+        locale: "ja",
+        thread: [
+          {
+            from: { email: "a@example.com" },
+            date: "2026-12-01T09:00:00+09:00",
+            subject: "s",
+            bodyText: "b",
+          },
+        ],
       },
-      env,
-    );
+    });
     expect(res.status).toBe(501);
   });
 
-  it("returns a JSON 404", async () => {
-    const res = await app.request("/nope", {}, env);
+  it("returns JSON 404s", async () => {
+    const res = await call("/nope");
     expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_found");
   });
 });

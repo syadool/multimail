@@ -1,11 +1,61 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { parseAddressList } from "../lib/address";
-import { toOutgoing, type Draft } from "../lib/compose";
+import { isBlank, toOutgoing, type Draft } from "../lib/compose";
 import { errorMessage } from "../lib/errors";
-import { useAccounts } from "../hooks";
+import { keys, useAccounts, useDrafts } from "../hooks";
 import { useUi } from "../state";
+
+const AUTOSAVE_MS = 1000;
+
+/**
+ * Autosaves the draft a second after the last edit (synced across devices
+ * when signed in). Blank drafts are not kept.
+ */
+function useAutosave(d: Draft) {
+  const qc = useQueryClient();
+  const stored = useDrafts().data?.some((r) => r.id === d.id) ?? false;
+  const savedJson = useRef(JSON.stringify(d));
+  const everSaved = useRef(false);
+  const closed = useRef(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  const flush = useCallback(
+    async (draft: Draft) => {
+      if (closed.current) return;
+      const json = JSON.stringify(draft);
+      if (json === savedJson.current) return;
+      savedJson.current = json;
+      if (isBlank(draft)) {
+        if (everSaved.current || stored) await api.deleteDraft(draft.id);
+      } else {
+        await api.saveDraft(draft);
+        everSaved.current = true;
+        setSavedAt(Date.now());
+      }
+      void qc.invalidateQueries({ queryKey: keys.drafts });
+    },
+    [qc, stored],
+  );
+
+  useEffect(() => {
+    const h = window.setTimeout(() => void flush(d).catch(() => {}), AUTOSAVE_MS);
+    return () => window.clearTimeout(h);
+  }, [d, flush]);
+
+  /** Stops autosaving; removes the saved copy when `discard` is set. */
+  const finish = async (discard: boolean) => {
+    if (!discard) await flush(d);
+    closed.current = true;
+    if (discard && (everSaved.current || stored)) {
+      await api.deleteDraft(d.id);
+      void qc.invalidateQueries({ queryKey: keys.drafts });
+    }
+  };
+  return { savedAt, finish };
+}
 
 export function Composer({ initial }: { initial: Draft }) {
   const { t } = useTranslation();
@@ -15,6 +65,16 @@ export function Composer({ initial }: { initial: Draft }) {
   const [showCc, setShowCc] = useState(Boolean(initial.cc || initial.bcc));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const autosave = useAutosave(d);
+
+  const close = async (discard: boolean) => {
+    try {
+      await autosave.finish(discard);
+    } catch (err) {
+      ui.showToast(errorMessage(err, t));
+    }
+    ui.closeComposer();
+  };
 
   const set = (k: keyof Draft) => (e: { target: { value: string } }) =>
     setD((cur) => ({ ...cur, [k]: e.target.value }));
@@ -36,6 +96,7 @@ export function Composer({ initial }: { initial: Draft }) {
         d.accountId,
         toOutgoing(d, { to: to.addresses, cc: cc.addresses, bcc: bcc.addresses }),
       );
+      await autosave.finish(true);
       ui.closeComposer();
       ui.showToast(t("compose.sent"));
     } catch (err) {
@@ -109,8 +170,17 @@ export function Composer({ initial }: { initial: Draft }) {
           </p>
         )}
         <footer>
-          <button type="button" onClick={ui.closeComposer} disabled={sending}>
+          {autosave.savedAt && <span className="hint saved">{t("compose.draftSaved")}</span>}
+          <button type="button" onClick={() => void close(true)} disabled={sending}>
             {t("compose.discard")}
+          </button>
+          <button
+            type="button"
+            onClick={() => void close(false)}
+            disabled={sending}
+            title={t("compose.closeHint")}
+          >
+            {t("compose.close")}
           </button>
           <button type="submit" className="primary" disabled={sending}>
             {sending ? t("compose.sending") : t("compose.send")}

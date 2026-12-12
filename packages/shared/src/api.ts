@@ -11,6 +11,9 @@ export const ApiError = z.object({
   error: z.object({
     code: z.enum([
       "bad_request",
+      "not_found",
+      "conflict",
+      "payload_too_large",
       "unauthorized",
       "quota_exceeded",
       "not_implemented",

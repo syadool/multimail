@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::accounts::{Account, ImapSettings};
+use crate::cloud_sync::KIND_ACCOUNT;
 use crate::error::{AppError, AppResult};
 use crate::mime::{self, ParsedMessage};
 use crate::oauth::{self, OAuthClient, RefreshingToken};
@@ -18,7 +19,7 @@ use crate::providers::{
     Folder, FolderRole, MailProvider, MessageSummary, OutgoingMessage, ProviderError, ProviderKind,
 };
 use crate::secrets::{password_key, refresh_token_key, SecretStore};
-use crate::store::{FolderView, MessageListItem, MessageQuery, Store};
+use crate::store::{now_ms, FolderView, MessageListItem, MessageQuery, Store};
 
 pub type ProviderFactory =
     Box<dyn Fn(&Account, Arc<dyn SecretStore>) -> AppResult<Arc<dyn MailProvider>> + Send + Sync>;
@@ -160,6 +161,7 @@ impl MailService {
             email,
             display_name: input.display_name.filter(|n| !n.trim().is_empty()),
             imap: Some(input.settings.clone()),
+            needs_auth: false,
         };
         let provider: Arc<dyn MailProvider> =
             Arc::new(ImapProvider::new(input.settings, input.password.clone()));
@@ -167,11 +169,30 @@ impl MailService {
         self.secrets
             .set(&password_key(&account.id), &input.password)?;
         self.store.insert_account(&account)?;
+        self.store.enqueue(KIND_ACCOUNT, &account.id, now_ms())?;
         self.providers
             .write()
             .await
             .insert(account.id.clone(), provider);
         Ok(account)
+    }
+
+    /// Runs the provider's OAuth flow and returns the mailbox address,
+    /// display name and refresh token.
+    async fn oauth_connect(
+        kind: ProviderKind,
+        open_browser: impl FnOnce(&str) -> AppResult<()>,
+    ) -> AppResult<(String, Option<String>, String)> {
+        let client = OAuthClient::for_provider(kind)?;
+        let tokens = oauth::authorize(&client, open_browser).await?;
+        let refresh = tokens.refresh_token.clone().expect("checked in authorize");
+        let token = RefreshingToken::new(client, refresh.clone(), Box::new(|_| {}));
+        token.seed(tokens.access_token, tokens.expires_in);
+        let (email, display_name) = match kind {
+            ProviderKind::Gmail => (GmailProvider::new(token).email_address().await?, None),
+            _ => GraphProvider::new(token).me().await?,
+        };
+        Ok((email, display_name, refresh))
     }
 
     /// Interactive OAuth sign-in for Gmail / Outlook.
@@ -180,42 +201,72 @@ impl MailService {
         kind: ProviderKind,
         open_browser: impl FnOnce(&str) -> AppResult<()>,
     ) -> AppResult<Account> {
-        let client = OAuthClient::for_provider(kind)?;
-        let tokens = oauth::authorize(&client, open_browser).await?;
-        let refresh = tokens.refresh_token.clone().expect("checked in authorize");
-        let id = uuid::Uuid::new_v4().to_string();
-
-        let token = RefreshingToken::new(client, refresh.clone(), Box::new(|_| {}));
-        token.seed(tokens.access_token, tokens.expires_in);
-        let (email, display_name, provider): (String, Option<String>, Arc<dyn MailProvider>) =
-            match kind {
-                ProviderKind::Gmail => {
-                    let p = GmailProvider::new(token);
-                    (p.email_address().await?, None, Arc::new(p))
-                }
-                _ => {
-                    let p = GraphProvider::new(token);
-                    let (email, name) = p.me().await?;
-                    (email, name, Arc::new(p))
-                }
-            };
+        let (email, display_name, refresh) = Self::oauth_connect(kind, open_browser).await?;
         self.ensure_unique(kind, &email)?;
         let account = Account {
-            id,
+            id: uuid::Uuid::new_v4().to_string(),
             kind,
             email,
             display_name,
             imap: None,
+            needs_auth: false,
         };
         self.secrets
             .set(&refresh_token_key(&account.id), &refresh)?;
         self.store.insert_account(&account)?;
-        // Drop the bootstrap provider; the factory wires refresh-token rotation.
-        let _ = provider;
+        self.store.enqueue(KIND_ACCOUNT, &account.id, now_ms())?;
         Ok(account)
     }
 
+    /// Supplies credentials for an account that needs them (synced from
+    /// another device, or rejected by the provider). IMAP takes a password;
+    /// Gmail/Outlook rerun OAuth and must sign in to the same mailbox.
+    pub async fn reauth_account(
+        &self,
+        id: &str,
+        password: Option<String>,
+        open_browser: impl FnOnce(&str) -> AppResult<()>,
+    ) -> AppResult<Account> {
+        let account = self.store.get_account(id)?;
+        match account.kind {
+            ProviderKind::Imap => {
+                let settings = account
+                    .imap
+                    .clone()
+                    .ok_or_else(|| AppError::Invalid("account has no server settings".into()))?;
+                let password = password
+                    .filter(|p| !p.is_empty())
+                    .ok_or_else(|| AppError::Invalid("password is required".into()))?;
+                ImapProvider::new(settings, password.clone())
+                    .list_folders()
+                    .await?;
+                self.secrets.set(&password_key(id), &password)?;
+            }
+            kind => {
+                let (email, _, refresh) = Self::oauth_connect(kind, open_browser).await?;
+                if !email.eq_ignore_ascii_case(&account.email) {
+                    return Err(AppError::Invalid(format!(
+                        "signed in as {email}, but this account is {}",
+                        account.email
+                    )));
+                }
+                self.secrets.set(&refresh_token_key(id), &refresh)?;
+            }
+        }
+        self.providers.write().await.remove(id);
+        self.store.set_needs_auth(id, false)?;
+        self.store.get_account(id)
+    }
+
+    /// Removes the account here and, through sync, on the user's other devices.
     pub async fn remove_account(&self, id: &str) -> AppResult<()> {
+        self.forget_account(id).await?;
+        self.store.enqueue(KIND_ACCOUNT, id, now_ms())?;
+        Ok(())
+    }
+
+    /// Removes the account's local data and credentials only.
+    pub async fn forget_account(&self, id: &str) -> AppResult<()> {
         self.store.delete_account(id)?;
         self.providers.write().await.remove(id);
         self.secrets.delete(&password_key(id))?;
@@ -281,10 +332,18 @@ impl MailService {
             }
         };
         report.accounts = accounts.len();
-        for a in accounts {
+        for a in accounts.into_iter().filter(|a| !a.needs_auth) {
             match self.sync_account(&a.id).await {
                 Ok(n) => report.new_messages += n,
-                Err(e) => report.errors.push((a.id, e.to_string())),
+                Err(e) => {
+                    if matches!(e, AppError::Provider(ProviderError::AuthRequired)) {
+                        // Shown in the UI with a reconnect button.
+                        if let Err(e) = self.store.set_needs_auth(&a.id, true) {
+                            log::warn!("could not flag {}: {e}", a.id);
+                        }
+                    }
+                    report.errors.push((a.id, e.to_string()));
+                }
             }
         }
         report
@@ -532,6 +591,7 @@ mod tests {
                 email: "me@example.com".into(),
                 display_name: None,
                 imap: None,
+                needs_auth: false,
             })
             .unwrap();
         (svc, fake)

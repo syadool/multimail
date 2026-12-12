@@ -1,0 +1,100 @@
+:root {
+  color-scheme: light dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "Hiragino Sans",
+    "Noto Sans JP",
+    sans-serif;
+  --accent: #2563eb;
+  --muted: #6b7280;
+  --border: color-mix(in srgb, currentColor 18%, transparent);
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, Canvas 92%, var(--accent));
+}
+.card {
+  width: min(400px, calc(100vw - 32px));
+  padding: 32px;
+  border-radius: 14px;
+  background: Canvas;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.12);
+}
+.brand {
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+h1 {
+  font-size: 1.35rem;
+  margin: 0 0 20px;
+}
+h2 {
+  font-size: 1rem;
+  margin: 0 0 12px;
+}
+label {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 4px;
+}
+input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  background: Canvas;
+  color: CanvasText;
+}
+button {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.primary {
+  border: none;
+  background: var(--accent);
+  color: white;
+}
+.secondary {
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+}
+hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 24px 0;
+}
+.hint {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin: 6px 0 14px;
+}
+.status:empty {
+  display: none;
+}
+.status {
+  margin: 16px 0 0;
+  font-size: 0.9rem;
+}
+.status[data-kind="error"] {
+  color: #dc2626;
+}
+.status[data-kind="ok"] {
+  color: #16a34a;
+}

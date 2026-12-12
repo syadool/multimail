@@ -67,3 +67,6 @@ impl SecretStore for MemoryStore {
         Ok(())
     }
 }
+
+/// Refresh token for the multimail service (passkey sign-in).
+pub const CLOUD_REFRESH_KEY: &str = "cloud:refresh_token";

@@ -62,6 +62,10 @@ pub struct Account {
     pub display_name: Option<String>,
     /// Only set for `ProviderKind::Imap`.
     pub imap: Option<ImapSettings>,
+    /// Credentials are missing or rejected: the account came from another
+    /// device through sync, or the provider revoked access. Not synced.
+    #[serde(default)]
+    pub needs_auth: bool,
 }
 
 impl Account {

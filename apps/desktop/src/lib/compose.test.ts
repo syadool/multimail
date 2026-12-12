@@ -8,6 +8,7 @@ const account: Account = {
   email: "me@example.com",
   display_name: null,
   imap: null,
+  needs_auth: false,
 };
 const msg: MessageDetail = {
   account_id: "a",

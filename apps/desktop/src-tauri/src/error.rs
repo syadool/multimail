@@ -18,6 +18,10 @@ pub enum AppError {
     Invalid(String),
     #[error("OAuth is not configured for {0}; set the client id at build time")]
     OAuthNotConfigured(&'static str),
+    #[error("not signed in to multimail")]
+    NotSignedIn,
+    #[error("multimail server: {0}")]
+    Cloud(String),
     #[error("{0}")]
     Other(String),
 }
@@ -33,6 +37,8 @@ impl AppError {
             AppError::NotFound(_) => "not_found",
             AppError::Invalid(_) => "invalid",
             AppError::OAuthNotConfigured(_) => "oauth_not_configured",
+            AppError::NotSignedIn => "not_signed_in",
+            AppError::Cloud(_) => "cloud",
             AppError::Other(_) => "other",
         }
     }

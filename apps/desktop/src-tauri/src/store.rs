@@ -82,6 +82,52 @@ CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, snippet, from_
 END;
 "#;
 
+/// Schema changes after the first release, applied in order (PRAGMA user_version).
+const MIGRATIONS: &[&str] = &[
+    // 1: multimail sign-in and cross-device sync.
+    r#"
+    ALTER TABLE accounts ADD COLUMN needs_auth INTEGER NOT NULL DEFAULT 0;
+    -- Small app state: settings JSON, sync cursor, signed-in user.
+    CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    -- Composer drafts. `data` is the UI's draft object, opaque to Rust.
+    CREATE TABLE drafts (
+      id          TEXT PRIMARY KEY,
+      data        TEXT NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+    -- Local changes not yet pushed. The payload is read at push time, so a
+    -- missing row means the item was deleted.
+    CREATE TABLE sync_outbox (
+      kind        TEXT NOT NULL,
+      item_id     TEXT NOT NULL,
+      updated_at  INTEGER NOT NULL,
+      PRIMARY KEY (kind, item_id)
+    );
+    "#,
+];
+
+/// A composer draft as stored locally and synced.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftRecord {
+    pub id: String,
+    /// Milliseconds since the epoch.
+    pub updated_at: i64,
+    pub data: serde_json::Value,
+}
+
+/// One pending change in the sync outbox.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutboxEntry {
+    pub kind: String,
+    pub item_id: String,
+    pub updated_at: i64,
+}
+
+pub fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct FolderView {
     pub account_id: String,
@@ -137,6 +183,13 @@ impl Store {
     fn init(conn: Connection) -> AppResult<Self> {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(SCHEMA)?;
+        let version: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", i + 1)?;
+            tx.commit()?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -154,14 +207,15 @@ impl Store {
             .as_ref()
             .map(|s| serde_json::to_string(s).expect("serializable"));
         self.conn().execute(
-            "INSERT INTO accounts (id, kind, email, display_name, imap_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO accounts (id, kind, email, display_name, imap_json, needs_auth, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 a.id,
                 a.kind.as_str(),
                 a.email,
                 a.display_name,
                 imap_json,
+                a.needs_auth,
                 now()
             ],
         )?;
@@ -171,7 +225,7 @@ impl Store {
     pub fn list_accounts(&self) -> AppResult<Vec<Account>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, kind, email, display_name, imap_json FROM accounts ORDER BY created_at",
+            "SELECT id, kind, email, display_name, imap_json, needs_auth FROM accounts ORDER BY created_at",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -180,11 +234,12 @@ impl Store {
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, Option<String>>(4)?,
+                r.get::<_, bool>(5)?,
             ))
         })?;
         let mut out = vec![];
         for row in rows {
-            let (id, kind, email, display_name, imap_json) = row?;
+            let (id, kind, email, display_name, imap_json, needs_auth) = row?;
             let kind = ProviderKind::parse(&kind)
                 .ok_or_else(|| AppError::Other(format!("unknown provider kind {kind}")))?;
             let imap = imap_json
@@ -197,6 +252,7 @@ impl Store {
                 email,
                 display_name,
                 imap,
+                needs_auth,
             });
         }
         Ok(out)
@@ -212,6 +268,150 @@ impl Store {
     pub fn delete_account(&self, id: &str) -> AppResult<()> {
         self.conn()
             .execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn set_needs_auth(&self, id: &str, needs_auth: bool) -> AppResult<()> {
+        self.conn().execute(
+            "UPDATE accounts SET needs_auth = ?2 WHERE id = ?1",
+            params![id, needs_auth],
+        )?;
+        Ok(())
+    }
+
+    /// Updates the synced, credential-free parts of an account.
+    pub fn update_account_info(
+        &self,
+        id: &str,
+        display_name: Option<&str>,
+        imap: Option<&ImapSettings>,
+    ) -> AppResult<()> {
+        let imap_json = imap.map(|s| serde_json::to_string(s).expect("serializable"));
+        self.conn().execute(
+            "UPDATE accounts SET display_name = ?2, imap_json = ?3 WHERE id = ?1",
+            params![id, display_name, imap_json],
+        )?;
+        Ok(())
+    }
+
+    // ---- key/value -------------------------------------------------------
+
+    pub fn kv_get(&self, key: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn kv_set(&self, key: &str, value: &str) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO kv (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn kv_delete(&self, key: &str) -> AppResult<()> {
+        self.conn()
+            .execute("DELETE FROM kv WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    // ---- drafts ----------------------------------------------------------
+
+    pub fn list_drafts(&self) -> AppResult<Vec<DraftRecord>> {
+        let conn = self.conn();
+        let mut stmt =
+            conn.prepare("SELECT id, data, updated_at FROM drafts ORDER BY updated_at DESC")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut out = vec![];
+        for row in rows {
+            let (id, data, updated_at) = row?;
+            out.push(DraftRecord {
+                id,
+                updated_at,
+                data: serde_json::from_str(&data).map_err(|e| AppError::Other(e.to_string()))?,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn get_draft(&self, id: &str) -> AppResult<Option<DraftRecord>> {
+        Ok(self.list_drafts()?.into_iter().find(|d| d.id == id))
+    }
+
+    /// Writes the draft unless the stored copy is newer. Returns whether it was written.
+    pub fn put_draft(&self, d: &DraftRecord) -> AppResult<bool> {
+        let n = self.conn().execute(
+            "INSERT INTO drafts (id, data, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+             WHERE excluded.updated_at >= drafts.updated_at",
+            params![d.id, d.data.to_string(), d.updated_at],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn delete_draft(&self, id: &str) -> AppResult<()> {
+        self.conn()
+            .execute("DELETE FROM drafts WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    // ---- sync outbox -----------------------------------------------------
+
+    pub fn enqueue(&self, kind: &str, item_id: &str, updated_at: i64) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO sync_outbox (kind, item_id, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(kind, item_id) DO UPDATE SET updated_at = MAX(updated_at, excluded.updated_at)",
+            params![kind, item_id, updated_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn outbox(&self, limit: u32) -> AppResult<Vec<OutboxEntry>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT kind, item_id, updated_at FROM sync_outbox ORDER BY updated_at LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| {
+            Ok(OutboxEntry {
+                kind: r.get(0)?,
+                item_id: r.get(1)?,
+                updated_at: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn pending_since(&self, kind: &str, item_id: &str) -> AppResult<Option<i64>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT updated_at FROM sync_outbox WHERE kind = ?1 AND item_id = ?2",
+                params![kind, item_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Drops an outbox entry unless it changed again after `updated_at`.
+    pub fn dequeue(&self, kind: &str, item_id: &str, updated_at: i64) -> AppResult<()> {
+        self.conn().execute(
+            "DELETE FROM sync_outbox WHERE kind = ?1 AND item_id = ?2 AND updated_at <= ?3",
+            params![kind, item_id, updated_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_outbox(&self) -> AppResult<()> {
+        self.conn().execute("DELETE FROM sync_outbox", [])?;
         Ok(())
     }
 
@@ -587,6 +787,7 @@ mod tests {
             email: format!("{id}@example.com"),
             display_name: None,
             imap: None,
+            needs_auth: false,
         }
     }
 
@@ -727,6 +928,52 @@ mod tests {
         assert_eq!(search("見積もり"), ["1"]);
         assert_eq!(search("newsletter"), ["2"]);
         assert_eq!(search("見積"), ["1"]); // 2 chars -> LIKE
+    }
+
+    #[test]
+    fn migrates_a_first_release_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mail.sqlite3");
+        {
+            // A database written by the first release: base schema, version 0.
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            conn.execute(
+                "INSERT INTO accounts (id, kind, email, created_at) VALUES ('a', 'imap', 'a@example.com', 0)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let accounts = store.list_accounts().unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert!(!accounts[0].needs_auth);
+        store.kv_set("k", "v").unwrap();
+        drop(store);
+        // Reopening does not re-run migrations.
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.kv_get("k").unwrap().as_deref(), Some("v"));
+    }
+
+    #[test]
+    fn drafts_keep_the_newest_and_outbox_dequeues_only_unchanged() {
+        let s = Store::open_in_memory().unwrap();
+        let d = |t: i64, v: &str| DraftRecord {
+            id: "d".into(),
+            updated_at: t,
+            data: serde_json::json!({ "v": v }),
+        };
+        assert!(s.put_draft(&d(2, "new")).unwrap());
+        assert!(!s.put_draft(&d(1, "old")).unwrap());
+        assert_eq!(s.get_draft("d").unwrap().unwrap().data["v"], "new");
+
+        s.enqueue("draft", "d", 5).unwrap();
+        s.enqueue("draft", "d", 3).unwrap(); // never moves backwards
+        assert_eq!(s.pending_since("draft", "d").unwrap(), Some(5));
+        s.dequeue("draft", "d", 4).unwrap(); // edited again after the push started
+        assert_eq!(s.outbox(10).unwrap().len(), 1);
+        s.dequeue("draft", "d", 5).unwrap();
+        assert!(s.outbox(10).unwrap().is_empty());
     }
 
     #[test]

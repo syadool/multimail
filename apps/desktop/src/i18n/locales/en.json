@@ -1,5 +1,7 @@
 {
-  "app": { "name": "multimail" },
+  "app": {
+    "name": "multimail"
+  },
   "nav": {
     "unifiedInbox": "Unified Inbox",
     "priority": "Priority",
@@ -59,7 +61,10 @@
     "showCcBcc": "Cc/Bcc",
     "invalidAddresses": "Invalid email address: {{list}}",
     "noRecipients": "Add at least one recipient",
-    "sent": "Message sent"
+    "sent": "Message sent",
+    "draftSaved": "Draft saved",
+    "close": "Close",
+    "closeHint": "Save as a draft and close"
   },
   "addAccount": {
     "title": "Add account",
@@ -85,12 +90,82 @@
     "connecting": "Checking connection…",
     "cancel": "Cancel"
   },
-  "ai": { "summarize": "Summarize", "draftReply": "AI reply", "comingSoon": "Coming soon" },
+  "ai": {
+    "summarize": "Summarize",
+    "draftReply": "AI reply",
+    "comingSoon": "Coming soon"
+  },
   "errors": {
     "auth_required": "Authentication required. Check your password or sign in again.",
     "network": "Network error: {{message}}",
     "oauth_not_configured": "Not available in this build: {{message}}",
-    "generic": "Error: {{message}}"
+    "generic": "Error: {{message}}",
+    "not_signed_in": "You were signed out of multimail. Sign in again from Settings.",
+    "cloud": "multimail server: {{message}}"
   },
-  "settings": { "language": "Language" }
+  "settings": {
+    "language": "Language",
+    "title": "Settings",
+    "tabs": {
+      "account": "multimail account",
+      "general": "General"
+    },
+    "close": "Close",
+    "alwaysLoadImages": "Always load remote images",
+    "alwaysLoadImagesHint": "When off, remote images are blocked so senders can't tell when you open their mail.",
+    "synced": "These settings sync across your signed-in devices."
+  },
+  "drafts": {
+    "empty": "No drafts",
+    "emptyHint": "Messages you are writing are saved automatically and appear here.",
+    "noRecipient": "(no recipient)",
+    "noSubject": "(no subject)"
+  },
+  "reauth": {
+    "title": "Reconnect account",
+    "lead": "This device has no credentials for {{email}}. Passwords and tokens are never synced between devices, so enter them once on this device.",
+    "submit": "Connect",
+    "done": "Connected to {{email}}",
+    "needed": "Sign-in needed on this device",
+    "reconnect": "Reconnect"
+  },
+  "cloud": {
+    "signInToSync": "Sign in to sync",
+    "pitch": "Sign in to a multimail account to use the same setup on all your devices.",
+    "benefitSync": "Sync settings, your list of mail accounts, and drafts between devices",
+    "benefitAi": "Unlock AI assist: summaries, reply drafts and auto-sorting (coming soon)",
+    "benefitPrivacy": "Mail passwords and tokens never leave this device",
+    "signIn": "Sign in or sign up with a passkey",
+    "signInHint": "Your browser opens. No password: confirm with your fingerprint, face or device PIN.",
+    "waiting": "Waiting for sign-in in your browser…",
+    "signedIn": "Signed in",
+    "signedOut": "Signed out",
+    "displayName": "Display name",
+    "save": "Save",
+    "saved": "Saved",
+    "lastSync": "Last synced {{when}}",
+    "syncedAt": "Synced {{when}}",
+    "neverSynced": "Not synced yet",
+    "syncError": "Sync failed: {{message}}",
+    "syncFailedShort": "Sync error",
+    "syncNow": "Sync now",
+    "whatSyncs": "Synced: settings, your mail accounts (server settings only) and drafts. Stored encrypted on the server with a per-user key.",
+    "passkeys": "Passkeys",
+    "addPasskey": "Add passkey",
+    "addPasskeyOpened": "Add the passkey in your browser",
+    "removePasskeyConfirm": "Remove the passkey “{{name}}”?",
+    "lastPasskey": "You can't remove your last passkey",
+    "passkeyHint": "Add a passkey from another device, such as your phone, so you can still sign in if you lose this one.",
+    "created": "added {{when}}",
+    "remove": "Remove",
+    "devices": "Signed-in devices",
+    "thisDevice": "This device",
+    "lastSeen": "last active {{when}}",
+    "revoke": "Sign out",
+    "revokeConfirm": "Sign out “{{name}}”?",
+    "signOut": "Sign out",
+    "deleteAccount": "Delete account",
+    "deleteConfirm": "Delete your multimail account? All synced data on the server is deleted. Mail and accounts on this device stay.",
+    "deleted": "Account deleted"
+  }
 }

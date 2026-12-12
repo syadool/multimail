@@ -4,8 +4,14 @@ import { emptyDraft } from "../lib/compose";
 import { formatListDate } from "../lib/format";
 import { queryFor, useAccounts, useMessages } from "../hooks";
 import { useUi } from "../state";
+import { DraftList } from "./DraftList";
 
 export function MessageList() {
+  const ui = useUi();
+  return ui.view.kind === "drafts" ? <DraftList /> : <Messages />;
+}
+
+function Messages() {
   const { t, i18n } = useTranslation();
   const ui = useUi();
   const accounts = useAccounts().data ?? [];

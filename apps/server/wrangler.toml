@@ -5,6 +5,14 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 APP_VERSION = "0.1.0"
+# WebAuthn relying party: the host and origin that serve the sign-in page (/auth/).
+# Production values are set when the domain is decided.
+RP_ID = "localhost"
+RP_ORIGIN = "http://localhost:8787"
+
+# Sign-in page, built from web/ by `pnpm build:web`.
+[assets]
+directory = "./public"
 
 # Create with: wrangler d1 create multimail  (then paste the id below)
 [[d1_databases]]
@@ -13,4 +21,4 @@ database_name = "multimail"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
-# Secrets (wrangler secret put ...): ANTHROPIC_API_KEY, JWT_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
+# Secrets (wrangler secret put ...): ANTHROPIC_API_KEY, JWT_SECRET, SYNC_KEK, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET

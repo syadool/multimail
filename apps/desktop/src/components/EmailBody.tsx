@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openExternal } from "../lib/api";
 import { buildEmailDocument, hasRemoteImages } from "../lib/html";
+import { useSettings } from "../hooks";
 
 /**
  * Renders untrusted HTML in a sandboxed iframe (no scripts, no forms, remote
@@ -9,10 +10,12 @@ import { buildEmailDocument, hasRemoteImages } from "../lib/html";
  */
 export function EmailBody({ html, text }: { html: string | null; text: string | null }) {
   const { t } = useTranslation();
-  const [allowImages, setAllowImages] = useState(false);
+  const always = useSettings().data?.alwaysLoadImages === true;
+  const [shown, setShown] = useState(false);
+  const allowImages = always || shown;
   const frame = useRef<HTMLIFrameElement>(null);
 
-  useEffect(() => setAllowImages(false), [html]);
+  useEffect(() => setShown(false), [html]);
 
   const onLoad = () => {
     const doc = frame.current?.contentDocument;
@@ -34,7 +37,7 @@ export function EmailBody({ html, text }: { html: string | null; text: string | 
       {!allowImages && hasRemoteImages(html) && (
         <div className="banner">
           <span>{t("reader.remoteImagesBlocked")}</span>
-          <button type="button" onClick={() => setAllowImages(true)}>
+          <button type="button" onClick={() => setShown(true)}>
             {t("reader.showImages")}
           </button>
         </div>

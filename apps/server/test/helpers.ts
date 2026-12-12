@@ -1,0 +1,93 @@
+import { env } from "cloudflare:test";
+import type { TokenResponse } from "@multimail/shared";
+import { createApp } from "../src/index";
+import { b64url, sha256 } from "../src/crypto";
+import type { Passkeys } from "../src/webauthn";
+
+/** Authenticator stand-in: a response `{ id, ok: true }` verifies; anything else fails. */
+export const fakePasskeys: Passkeys = {
+  async registrationOptions(_rp, user) {
+    const challenge = crypto.randomUUID();
+    return { options: { challenge, user: { id: user.id, name: user.displayName } }, challenge };
+  },
+  async verifyRegistration(_rp, response) {
+    const r = response as { id?: string; ok?: boolean };
+    return r.ok && r.id ? { id: r.id, publicKey: new Uint8Array([1, 2, 3]), counter: 0 } : null;
+  },
+  async authenticationOptions() {
+    const challenge = crypto.randomUUID();
+    return { options: { challenge }, challenge };
+  },
+  async verifyAuthentication(_rp, response, _challenge, cred) {
+    const r = response as { ok?: boolean };
+    return r.ok ? { newCounter: cred.counter + 1 } : null;
+  },
+};
+
+export const app = createApp(fakePasskeys);
+
+export function call(path: string, init: RequestInit & { json?: unknown; token?: string } = {}) {
+  const headers = new Headers(init.headers);
+  if (init.json !== undefined) headers.set("Content-Type", "application/json");
+  if (init.token) headers.set("Authorization", `Bearer ${init.token}`);
+  return app.request(
+    path,
+    {
+      ...init,
+      headers,
+      body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
+    },
+    env,
+  );
+}
+
+export async function desktop() {
+  const verifier = "v".repeat(20) + crypto.randomUUID().replace(/-/g, "");
+  return {
+    verifier,
+    desktop: {
+      port: 51234,
+      state: "state-" + crypto.randomUUID().slice(0, 12),
+      codeChallenge: b64url(await sha256(verifier)),
+    },
+  };
+}
+
+/** Follows the browser redirect and exchanges the code like the desktop app does. */
+export async function exchange(redirect: string, verifier: string, deviceName = "Test Mac") {
+  const code = new URL(redirect).searchParams.get("code")!;
+  const res = await call("/v1/auth/token", {
+    method: "POST",
+    json: { code, codeVerifier: verifier, deviceName },
+  });
+  return { res, code };
+}
+
+export async function signUp(displayName = "Taro", credId = crypto.randomUUID()) {
+  const opts = await call("/v1/auth/passkey/register/options", {
+    method: "POST",
+    json: { displayName },
+  });
+  const { challengeId } = (await opts.json()) as { challengeId: string };
+  const d = await desktop();
+  const verify = await call("/v1/auth/passkey/register/verify", {
+    method: "POST",
+    json: { challengeId, response: { id: credId, ok: true }, desktop: d.desktop, name: "Mac" },
+  });
+  const { redirect } = (await verify.json()) as { redirect: string };
+  const { res } = await exchange(redirect, d.verifier);
+  return { tokens: (await res.json()) as TokenResponse, credId, redirect, state: d.desktop.state };
+}
+
+export async function signIn(credId: string, deviceName = "Second PC") {
+  const opts = await call("/v1/auth/passkey/login/options", { method: "POST" });
+  const { challengeId } = (await opts.json()) as { challengeId: string };
+  const d = await desktop();
+  const verify = await call("/v1/auth/passkey/login/verify", {
+    method: "POST",
+    json: { challengeId, response: { id: credId, ok: true }, desktop: d.desktop },
+  });
+  const { redirect } = (await verify.json()) as { redirect: string };
+  const { res } = await exchange(redirect, d.verifier, deviceName);
+  return (await res.json()) as TokenResponse;
+}

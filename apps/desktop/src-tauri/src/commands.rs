@@ -7,15 +7,34 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::accounts::Account;
+use crate::cloud::{self, Device, Me, Passkey};
+use crate::cloud_sync::{CloudStatus, CloudSync};
 use crate::error::{AppError, AppResult};
 use crate::mail::{MailService, MessageDetail, NewImapAccount, SyncReport};
 use crate::providers::{OutgoingMessage, ProviderKind};
+use crate::store::DraftRecord;
 use crate::store::{FolderView, MessageListItem, MessageQuery};
 
 pub type Svc<'a> = State<'a, Arc<MailService>>;
+pub type Cloud<'a> = State<'a, Arc<CloudSync>>;
 
 /// Event emitted after local data changes (sync, flags, moves).
 pub const CHANGED_EVENT: &str = "mail://changed";
+/// Event emitted when sign-in state, settings or drafts change.
+pub const CLOUD_EVENT: &str = "cloud://changed";
+
+pub fn notify_cloud(app: &AppHandle) {
+    let _ = app.emit(CLOUD_EVENT, ());
+}
+
+fn browser(app: &AppHandle) -> impl FnOnce(&str) -> AppResult<()> {
+    let app = app.clone();
+    move |url| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| AppError::Other(e.to_string()))
+    }
+}
 
 fn notify(app: &AppHandle) {
     let _ = app.emit(CHANGED_EVENT, ());
@@ -53,10 +72,12 @@ fn spawn_initial_sync(app: AppHandle, svc: Arc<MailService>, account_id: String)
 pub async fn add_imap_account(
     app: AppHandle,
     svc: Svc<'_>,
+    cloud: Cloud<'_>,
     input: NewImapAccount,
 ) -> AppResult<Account> {
     let account = svc.add_imap_account(input).await?;
     spawn_initial_sync(app.clone(), svc.inner().clone(), account.id.clone());
+    cloud.poke();
     notify(&app);
     Ok(account)
 }
@@ -65,25 +86,25 @@ pub async fn add_imap_account(
 pub async fn add_oauth_account(
     app: AppHandle,
     svc: Svc<'_>,
+    cloud: Cloud<'_>,
     kind: ProviderKind,
 ) -> AppResult<Account> {
-    let opener = app.clone();
-    let account = svc
-        .add_oauth_account(kind, move |url| {
-            opener
-                .opener()
-                .open_url(url, None::<&str>)
-                .map_err(|e| AppError::Other(e.to_string()))
-        })
-        .await?;
+    let account = svc.add_oauth_account(kind, browser(&app)).await?;
     spawn_initial_sync(app.clone(), svc.inner().clone(), account.id.clone());
+    cloud.poke();
     notify(&app);
     Ok(account)
 }
 
 #[tauri::command]
-pub async fn remove_account(app: AppHandle, svc: Svc<'_>, account_id: String) -> AppResult<()> {
+pub async fn remove_account(
+    app: AppHandle,
+    svc: Svc<'_>,
+    cloud: Cloud<'_>,
+    account_id: String,
+) -> AppResult<()> {
     svc.remove_account(&account_id).await?;
+    cloud.poke();
     notify(&app);
     Ok(())
 }
@@ -176,5 +197,158 @@ pub async fn send_message(
     svc.send(&account_id, &message).await?;
     // Pick up the copy in Sent.
     spawn_initial_sync(app, svc.inner().clone(), account_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn reauth_account(
+    app: AppHandle,
+    svc: Svc<'_>,
+    account_id: String,
+    password: Option<String>,
+) -> AppResult<Account> {
+    let account = svc
+        .reauth_account(&account_id, password, browser(&app))
+        .await?;
+    spawn_initial_sync(app.clone(), svc.inner().clone(), account.id.clone());
+    notify(&app);
+    Ok(account)
+}
+
+// ---- multimail account and sync -------------------------------------------
+
+/// Runs one cloud sync in the background and tells the UI what changed.
+pub fn spawn_cloud_sync(app: AppHandle, cloud: Arc<CloudSync>) {
+    tauri::async_runtime::spawn(async move {
+        match cloud.run().await {
+            Ok(true) => notify(&app),
+            Ok(false) => {}
+            Err(e) => log::warn!("cloud sync failed: {e}"),
+        }
+        notify_cloud(&app);
+    });
+}
+
+#[tauri::command]
+pub fn cloud_status(cloud: Cloud<'_>) -> AppResult<CloudStatus> {
+    cloud.status()
+}
+
+#[tauri::command]
+pub async fn cloud_sign_in(app: AppHandle, cloud: Cloud<'_>) -> AppResult<Me> {
+    let me = cloud.sign_in(&cloud::device_name(), browser(&app)).await?;
+    spawn_cloud_sync(app.clone(), cloud.inner().clone());
+    notify_cloud(&app);
+    Ok(me)
+}
+
+#[tauri::command]
+pub async fn cloud_sign_out(app: AppHandle, cloud: Cloud<'_>) -> AppResult<()> {
+    cloud.sign_out().await?;
+    notify_cloud(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cloud_sync_now(app: AppHandle, cloud: Cloud<'_>) -> AppResult<CloudStatus> {
+    let changed = cloud.run().await;
+    if let Ok(true) = changed {
+        notify(&app);
+    }
+    notify_cloud(&app);
+    changed?;
+    cloud.status()
+}
+
+#[tauri::command]
+pub async fn cloud_update_profile(
+    app: AppHandle,
+    cloud: Cloud<'_>,
+    display_name: String,
+) -> AppResult<Me> {
+    let name = display_name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(AppError::Invalid(
+            "display name must be 1-100 characters".into(),
+        ));
+    }
+    cloud.cloud.update_me(name).await?;
+    let me = cloud.refresh_user().await?;
+    notify_cloud(&app);
+    Ok(me)
+}
+
+#[tauri::command]
+pub async fn cloud_delete_account(app: AppHandle, cloud: Cloud<'_>) -> AppResult<()> {
+    cloud.cloud.delete_me().await?;
+    cloud.sign_out().await?;
+    notify_cloud(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn list_devices(cloud: Cloud<'_>) -> AppResult<Vec<Device>> {
+    cloud.cloud.devices().await
+}
+
+#[tauri::command]
+pub async fn revoke_device(cloud: Cloud<'_>, device_id: String) -> AppResult<()> {
+    cloud.cloud.revoke_device(&device_id).await
+}
+
+#[tauri::command]
+pub async fn list_passkeys(cloud: Cloud<'_>) -> AppResult<Vec<Passkey>> {
+    cloud.cloud.passkeys().await
+}
+
+#[tauri::command]
+pub async fn remove_passkey(cloud: Cloud<'_>, passkey_id: String) -> AppResult<()> {
+    cloud.cloud.remove_passkey(&passkey_id).await
+}
+
+/// Opens the browser page that adds a passkey to the signed-in user.
+#[tauri::command]
+pub async fn add_passkey(app: AppHandle, cloud: Cloud<'_>) -> AppResult<()> {
+    let url = cloud.cloud.passkey_link().await?;
+    browser(&app)(&url)
+}
+
+#[tauri::command]
+pub fn get_settings(cloud: Cloud<'_>) -> AppResult<serde_json::Value> {
+    cloud.settings()
+}
+
+#[tauri::command]
+pub fn update_settings(
+    app: AppHandle,
+    cloud: Cloud<'_>,
+    patch: serde_json::Value,
+) -> AppResult<serde_json::Value> {
+    let v = cloud.update_settings(patch)?;
+    notify_cloud(&app);
+    Ok(v)
+}
+
+#[tauri::command]
+pub fn list_drafts(cloud: Cloud<'_>) -> AppResult<Vec<DraftRecord>> {
+    cloud.drafts()
+}
+
+#[tauri::command]
+pub fn save_draft(
+    app: AppHandle,
+    cloud: Cloud<'_>,
+    id: String,
+    data: serde_json::Value,
+) -> AppResult<DraftRecord> {
+    let d = cloud.save_draft(&id, data)?;
+    notify_cloud(&app);
+    Ok(d)
+}
+
+#[tauri::command]
+pub fn delete_draft(app: AppHandle, cloud: Cloud<'_>, id: String) -> AppResult<()> {
+    cloud.delete_draft(&id)?;
+    notify_cloud(&app);
     Ok(())
 }

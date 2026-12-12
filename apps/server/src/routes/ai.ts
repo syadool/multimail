@@ -6,7 +6,7 @@ import { apiError } from "../errors";
 
 /**
  * AI endpoints. Request validation is in place; the Claude calls land in milestone 4.
- * Auth + quota middleware will be mounted in front of this router in milestone 3/5.
+ * Mounted behind requireAuth; quota middleware lands with billing (milestone 5).
  */
 export const ai = new Hono<AppBindings>();
 

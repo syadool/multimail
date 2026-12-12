@@ -1,5 +1,11 @@
 import type {
   Account,
+  CloudStatus,
+  Device,
+  DraftRecord,
+  Me,
+  Passkey,
+  Settings,
   FolderView,
   MessageDetail,
   MessageListItem,
@@ -11,8 +17,12 @@ import type {
 } from "./types";
 import { mockInvoke } from "./mockBackend";
 
+import type { Draft } from "./compose";
+
 /** Event the Rust side emits whenever local mail data changes. */
 export const CHANGED_EVENT = "mail://changed";
+/** Emitted when sign-in state, settings or drafts change (including via sync). */
+export const CLOUD_EVENT = "cloud://changed";
 
 export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -41,6 +51,29 @@ export const api = {
     call<void>("trash_message", { accountId, id, fromFolder }),
   send: (accountId: string, message: OutgoingMessage) =>
     call<void>("send_message", { accountId, message }),
+  reauthAccount: (accountId: string, password?: string) =>
+    call<Account>("reauth_account", { accountId, password: password ?? null }),
+
+  cloudStatus: () => call<CloudStatus>("cloud_status"),
+  cloudSignIn: () => call<Me>("cloud_sign_in"),
+  cloudSignOut: () => call<void>("cloud_sign_out"),
+  cloudSyncNow: () => call<CloudStatus>("cloud_sync_now"),
+  cloudUpdateProfile: (displayName: string) => call<Me>("cloud_update_profile", { displayName }),
+  cloudDeleteAccount: () => call<void>("cloud_delete_account"),
+  listDevices: () => call<Device[]>("list_devices"),
+  revokeDevice: (deviceId: string) => call<void>("revoke_device", { deviceId }),
+  listPasskeys: () => call<Passkey[]>("list_passkeys"),
+  removePasskey: (passkeyId: string) => call<void>("remove_passkey", { passkeyId }),
+  addPasskey: () => call<void>("add_passkey"),
+
+  getSettings: () => call<Settings>("get_settings"),
+  updateSettings: (patch: Partial<Record<keyof Settings, unknown>>) =>
+    call<Settings>("update_settings", { patch }),
+
+  listDrafts: () => call<DraftRecord<Draft>[]>("list_drafts"),
+  saveDraft: (draft: Draft) =>
+    call<DraftRecord<Draft>>("save_draft", { id: draft.id, data: draft }),
+  deleteDraft: (id: string) => call<void>("delete_draft", { id }),
 };
 
 /** Subscribe to backend change notifications. Returns an unsubscribe function. */
@@ -48,6 +81,13 @@ export async function onMailChanged(cb: () => void): Promise<() => void> {
   if (!inTauri()) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
   return listen(CHANGED_EVENT, cb);
+}
+
+/** Subscribe to sign-in / settings / draft changes. */
+export async function onCloudChanged(cb: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen(CLOUD_EVENT, cb);
 }
 
 export async function openExternal(url: string): Promise<void> {

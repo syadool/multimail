@@ -1,7 +1,11 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Draft } from "./lib/compose";
+import type { Account } from "./lib/types";
 
-export type View = { kind: "unified" } | { kind: "folder"; accountId: string; folderId: string };
+export type View =
+  | { kind: "unified" }
+  | { kind: "drafts" }
+  | { kind: "folder"; accountId: string; folderId: string };
 
 export interface Selected {
   accountId: string;
@@ -20,6 +24,11 @@ interface UiState {
   closeComposer: () => void;
   addingAccount: boolean;
   setAddingAccount: (v: boolean) => void;
+  settingsOpen: boolean;
+  setSettingsOpen: (v: boolean) => void;
+  /** Account whose credentials are being re-entered. */
+  reauth: Account | null;
+  setReauth: (a: Account | null) => void;
   toast: string | null;
   showToast: (msg: string) => void;
 }
@@ -32,6 +41,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reauth, setReauth] = useState<Account | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const setView = useCallback((v: View) => {
@@ -57,10 +68,14 @@ export function UiProvider({ children }: { children: ReactNode }) {
       closeComposer: () => setDraft(null),
       addingAccount,
       setAddingAccount,
+      settingsOpen,
+      setSettingsOpen,
+      reauth,
+      setReauth,
       toast,
       showToast,
     }),
-    [view, setView, selected, search, draft, addingAccount, toast, showToast],
+    [view, setView, selected, search, draft, addingAccount, settingsOpen, reauth, toast, showToast],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

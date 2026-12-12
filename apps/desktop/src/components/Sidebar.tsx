@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { supportedLocales, type SupportedLocale } from "../i18n";
 import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import type { Account, FolderView } from "../lib/types";
-import { keys, useAccounts, useAllFolders } from "../hooks";
+import { formatListDate } from "../lib/format";
+import { keys, useAccounts, useAllFolders, useCloudStatus, useDrafts } from "../hooks";
 import { useUi } from "../state";
 
 const KIND_LABEL: Record<Account["kind"], string> = {
@@ -19,10 +19,11 @@ function folderLabel(f: FolderView, t: (k: string) => string) {
 }
 
 export function Sidebar() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const ui = useUi();
   const qc = useQueryClient();
   const accounts = useAccounts();
+  const draftCount = useDrafts().data?.length ?? 0;
   const list = accounts.data ?? [];
   const folders = useAllFolders(list.map((a) => a.id));
   const [syncing, setSyncing] = useState(false);
@@ -31,11 +32,6 @@ export function Sidebar() {
     .flatMap((q) => q.data ?? [])
     .filter((f) => f.role === "inbox")
     .reduce((n, f) => n + f.unread, 0);
-
-  const changeLocale = (lng: SupportedLocale) => {
-    localStorage.setItem("locale", lng);
-    void i18n.changeLanguage(lng);
-  };
 
   const sync = async () => {
     setSyncing(true);
@@ -91,6 +87,16 @@ export function Sidebar() {
           </button>
         </li>
         <li>
+          <button
+            type="button"
+            className={ui.view.kind === "drafts" ? "nav-item active" : "nav-item"}
+            onClick={() => ui.setView({ kind: "drafts" })}
+          >
+            <span>{t("folders.drafts")}</span>
+            {draftCount > 0 && <span className="badge muted-badge">{draftCount}</span>}
+          </button>
+        </li>
+        <li>
           <button type="button" className="nav-item" disabled title={t("ai.comingSoon")}>
             <span>✦ {t("nav.priority")}</span>
           </button>
@@ -106,6 +112,16 @@ export function Sidebar() {
                 {a.display_name || a.email}
               </span>
               <span className="kind">{KIND_LABEL[a.kind]}</span>
+              {a.needs_auth && (
+                <button
+                  type="button"
+                  className="reconnect"
+                  title={t("reauth.needed")}
+                  onClick={() => ui.setReauth(a)}
+                >
+                  ⚠ {t("reauth.reconnect")}
+                </button>
+              )}
               <button
                 type="button"
                 className="icon-btn subtle"
@@ -137,20 +153,57 @@ export function Sidebar() {
         + {t("nav.addAccount")}
       </button>
 
-      <label className="locale">
-        {t("settings.language")}
-        <select
-          value={i18n.language}
-          onChange={(e) => changeLocale(e.target.value as SupportedLocale)}
-        >
-          {supportedLocales.map((l) => (
-            <option key={l} value={l}>
-              {l === "ja" ? "日本語" : "English"}
-            </option>
-          ))}
-        </select>
-      </label>
+      <CloudFooter />
     </nav>
+  );
+}
+
+/** Sign-in state and the way into settings, at the bottom of the sidebar. */
+function CloudFooter() {
+  const { t, i18n } = useTranslation();
+  const ui = useUi();
+  const status = useCloudStatus().data;
+  const open = () => ui.setSettingsOpen(true);
+  const user = status?.signedIn ? status.user : null;
+
+  return (
+    <div className="cloud-footer">
+      {user ? (
+        <button type="button" className="cloud-user" onClick={open} title={t("settings.title")}>
+          <span className="avatar" aria-hidden>
+            {user.displayName.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="cloud-text">
+            <span className="cloud-name">{user.displayName}</span>
+            <span className={status?.lastError ? "cloud-sub error" : "cloud-sub"}>
+              {status?.lastError
+                ? t("cloud.syncFailedShort")
+                : status?.lastSyncAt
+                  ? t("cloud.syncedAt", {
+                      when: formatListDate(
+                        new Date(status.lastSyncAt).toISOString(),
+                        i18n.language,
+                      ),
+                    })
+                  : t("cloud.neverSynced")}
+            </span>
+          </span>
+        </button>
+      ) : (
+        <button type="button" className="cloud-signin" onClick={open}>
+          {t("cloud.signInToSync")}
+        </button>
+      )}
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={open}
+        aria-label={t("settings.title")}
+        title={t("settings.title")}
+      >
+        ⚙
+      </button>
+    </div>
   );
 }
 
