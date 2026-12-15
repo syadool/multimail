@@ -1,0 +1,5 @@
+pnpm-lock.yaml
+target/
+dist/
+.wrangler/
+apps/desktop/src-tauri/gen/
