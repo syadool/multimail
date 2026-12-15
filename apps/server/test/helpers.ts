@@ -4,6 +4,7 @@ import { createApp } from "../src/index";
 import { b64url, sha256 } from "../src/crypto";
 import type { Passkeys } from "../src/webauthn";
 import type { AiModel } from "../src/claude";
+import type { Billing, CheckoutParams, SubscriptionSnapshot } from "../src/stripe";
 
 /** Authenticator stand-in: a response `{ id, ok: true }` verifies; anything else fails. */
 export const fakePasskeys: Passkeys = {
@@ -28,7 +29,53 @@ export const fakePasskeys: Passkeys = {
 /** The AI model the app uses in tests; tests replace its methods. Null means "not configured". */
 export const aiStub: { model: AiModel | null } = { model: null };
 
-export const app = createApp(fakePasskeys, () => aiStub.model);
+/** In-memory Stripe stand-in: subscriptions are set by the test, calls are recorded. */
+export function fakeBilling() {
+  const subs = new Map<string, SubscriptionSnapshot>();
+  const calls = {
+    customers: [] as string[],
+    deleted: [] as string[],
+    checkouts: [] as CheckoutParams[],
+    portals: [] as { customerId: string; returnUrl: string }[],
+  };
+  let n = 0;
+  const billing: Billing = {
+    async createCustomer() {
+      const id = `cus_${++n}_${crypto.randomUUID().slice(0, 8)}`;
+      calls.customers.push(id);
+      return id;
+    },
+    async deleteCustomer(id) {
+      calls.deleted.push(id);
+    },
+    async createCheckout(p) {
+      calls.checkouts.push(p);
+      return `https://checkout.stripe.com/c/pay/cs_test_${calls.checkouts.length}`;
+    },
+    async createPortal(customerId, returnUrl) {
+      calls.portals.push({ customerId, returnUrl });
+      return "https://billing.stripe.com/p/session/test_1";
+    },
+    async getSubscription(id) {
+      const s = subs.get(id);
+      if (!s) throw new Error(`No such subscription: ${id}`);
+      return s;
+    },
+    async getPrice(id) {
+      return { amount: id === "price_year" ? 5000 : 500, currency: "jpy" };
+    },
+  };
+  return { billing, subs, calls };
+}
+
+/** The billing the app uses in tests; null means "Stripe not configured". */
+export const billingStub: { billing: Billing | null } = { billing: null };
+
+export const app = createApp(
+  fakePasskeys,
+  () => aiStub.model,
+  () => billingStub.billing,
+);
 
 export function call(path: string, init: RequestInit & { json?: unknown; token?: string } = {}) {
   const headers = new Headers(init.headers);

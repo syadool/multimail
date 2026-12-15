@@ -26,6 +26,8 @@ pub enum AppError {
     QuotaExceeded,
     #[error("the AI declined this request")]
     AiRefused,
+    #[error("upgrading is not available on this server")]
+    BillingUnavailable,
     #[error("{0}")]
     Other(String),
 }
@@ -45,6 +47,7 @@ impl AppError {
             AppError::Cloud(_) => "cloud",
             AppError::QuotaExceeded => "quota_exceeded",
             AppError::AiRefused => "ai_refused",
+            AppError::BillingUnavailable => "billing_unavailable",
             AppError::Other(_) => "other",
         }
     }

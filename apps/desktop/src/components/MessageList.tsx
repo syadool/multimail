@@ -2,12 +2,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { errorMessage } from "../lib/errors";
 import { AI_CATEGORIES } from "../lib/types";
 import { displayName } from "../lib/address";
 import { emptyDraft } from "../lib/compose";
 import { formatListDate } from "../lib/format";
-import { keys, queryFor, useAccounts, useCloudStatus, useMessages } from "../hooks";
+import { keys, queryFor, useAccounts, useCloudStatus, useErrorToast, useMessages } from "../hooks";
 import { useUi } from "../state";
 import { DraftList } from "./DraftList";
 import { aiLocale } from "./AiSummary";
@@ -20,6 +19,7 @@ export function MessageList() {
 function Messages() {
   const { t, i18n } = useTranslation();
   const ui = useUi();
+  const showError = useErrorToast();
   const accounts = useAccounts().data ?? [];
   const qc = useQueryClient();
   const signedIn = useCloudStatus().data?.signedIn ?? false;
@@ -45,7 +45,7 @@ function Messages() {
       ui.showToast(t("ai.classified", { count: n }));
       await qc.invalidateQueries({ queryKey: ["messages"] });
     } catch (e) {
-      ui.showToast(errorMessage(e, t));
+      showError(e);
     } finally {
       setClassifying(false);
       void qc.invalidateQueries({ queryKey: keys.aiUsage });

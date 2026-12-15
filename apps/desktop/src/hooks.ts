@@ -1,9 +1,11 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, onCloudChanged, onMailChanged } from "./lib/api";
 import i18n, { supportedLocales, type SupportedLocale } from "./i18n";
-import type { AiCategory, MessageQuery } from "./lib/types";
-import type { View } from "./state";
+import { errorMessage } from "./lib/errors";
+import { isAppError, type AiCategory, type AiUsage, type MessageQuery } from "./lib/types";
+import { useUi, type View } from "./state";
 
 export const keys = {
   accounts: ["accounts"] as const,
@@ -16,6 +18,7 @@ export const keys = {
   devices: ["cloud", "devices"] as const,
   passkeys: ["cloud", "passkeys"] as const,
   aiUsage: ["cloud", "aiUsage"] as const,
+  billing: ["cloud", "billing"] as const,
   summary: (accountId: string, id: string, locale: string) =>
     ["summary", accountId, id, locale] as const,
 };
@@ -104,6 +107,32 @@ export function queryFor(
 /** Today's AI usage; only fetched while signed in. */
 export function useAiUsage(enabled: boolean) {
   return useQuery({ queryKey: keys.aiUsage, queryFn: api.aiUsage, enabled });
+}
+
+/** The user's plan and subscription; only fetched while signed in. */
+export function useBilling(enabled: boolean) {
+  return useQuery({ queryKey: keys.billing, queryFn: api.billingStatus, enabled });
+}
+
+/**
+ * Shows an error as a toast. When a free user runs out of AI calls, the toast offers
+ * the upgrade (it opens the plan settings).
+ */
+export function useErrorToast() {
+  const { t } = useTranslation();
+  const ui = useUi();
+  const qc = useQueryClient();
+  return useCallback(
+    (e: unknown) => {
+      const usage = qc.getQueryData<AiUsage>(keys.aiUsage);
+      const upgrade =
+        isAppError(e) && e.kind === "quota_exceeded" && usage?.plan !== "pro"
+          ? { label: t("billing.upgradeAction"), run: () => ui.openSettings("ai") }
+          : undefined;
+      ui.showToast(errorMessage(e, t), upgrade);
+    },
+    [qc, t, ui],
+  );
 }
 
 export function useMessages(q: MessageQuery) {

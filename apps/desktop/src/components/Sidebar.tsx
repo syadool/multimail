@@ -167,7 +167,7 @@ function CloudFooter() {
   const { t, i18n } = useTranslation();
   const ui = useUi();
   const status = useCloudStatus().data;
-  const open = () => ui.setSettingsOpen(true);
+  const open = () => ui.openSettings();
   const user = status?.signedIn ? status.user : null;
 
   return (

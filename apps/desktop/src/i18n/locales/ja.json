@@ -148,7 +148,8 @@
     "not_signed_in": "multimail からサインアウトされました。設定からもう一度サインインしてください。",
     "cloud": "multimail サーバー: {{message}}",
     "quota_exceeded": "今日の AI の利用回数の上限に達しました。明日またお試しください。",
-    "ai_refused": "AI がこのメールの処理を断りました。"
+    "ai_refused": "AI がこのメールの処理を断りました。",
+    "billing_unavailable": "このサーバーではアップグレードできません。"
   },
   "settings": {
     "language": "言語",
@@ -156,7 +157,7 @@
     "tabs": {
       "account": "multimail アカウント",
       "general": "一般",
-      "ai": "AI"
+      "ai": "AI とプラン"
     },
     "close": "閉じる",
     "alwaysLoadImages": "外部画像を常に表示する",
@@ -225,5 +226,34 @@
     "deleteAccount": "アカウントを削除",
     "deleteConfirm": "multimail アカウントを削除しますか？サーバー上の同期データはすべて削除されます。この端末のメールとアカウント設定は残ります。",
     "deleted": "アカウントを削除しました"
+  },
+  "billing": {
+    "title": "プラン",
+    "upgradeAction": "Pro にする",
+    "opened": "ブラウザでお支払いページを開きました。完了するとここに反映されます。",
+    "interval": {
+      "month": "月額",
+      "year": "年額"
+    },
+    "per": {
+      "month": "{{price}}/月",
+      "year": "{{price}}/年"
+    },
+    "freeLimit": "AI は 1 日 {{count}} 回まで",
+    "proLimit": "AI は 1 日 {{count}} 回まで使えます。",
+    "pitch": "Pro にすると、AI の要約・返信の下書き・分類を 1 日 {{count}} 回まで使えます。",
+    "trial": "最初の {{count}} 日間は無料",
+    "trialHint": "無料期間が終わるまで料金はかかりません。期間中に解約すれば請求されません。",
+    "save": "{{count}} か月分お得",
+    "stripeHint": "お支払いは Stripe のページで行います。カード情報は multimail には保存されません。価格は税込です。",
+    "unavailable": "このサーバーではアップグレードできません。",
+    "trialEnds": "無料体験中: {{date}} から課金が始まります。",
+    "trialEndsCancel": "無料体験中: {{date}} に終了し、課金はされません。",
+    "renewsOn": "次回の更新日: {{date}}",
+    "cancelsOn": "{{date}} に解約されます。それまでは Pro を使えます。",
+    "pastDue": "お支払いができませんでした。「お支払いの管理」からカード情報を更新してください。",
+    "manage": "お支払いの管理",
+    "manageHint": "カードの変更、月額・年額の切り替え、解約、領収書の確認は Stripe のページで行えます。",
+    "history": "お支払い履歴"
   }
 }

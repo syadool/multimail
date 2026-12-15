@@ -1,0 +1,52 @@
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Hiragino Sans",
+    "Noto Sans JP",
+    sans-serif;
+  background: #f6f7f9;
+  color: #1d2129;
+}
+main {
+  max-width: 28rem;
+  padding: 2rem;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+}
+h1 {
+  font-size: 1.3rem;
+  margin: 0 0 0.5rem;
+}
+h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.5rem;
+}
+hr {
+  border: 0;
+  border-top: 1px solid #e3e6ea;
+  margin: 1.25rem 0;
+}
+.note {
+  color: #6b7280;
+  font-size: 0.85rem;
+  margin-top: 1.25rem;
+}
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #15171a;
+    color: #e6e8eb;
+  }
+  main {
+    background: #1f2226;
+    box-shadow: none;
+  }
+  hr {
+    border-top-color: #30343a;
+  }
+}

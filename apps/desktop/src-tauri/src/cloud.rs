@@ -144,6 +144,58 @@ pub struct AiUsage {
     pub reset_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Price {
+    pub amount: i64,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Prices {
+    pub month: Option<Price>,
+    pub year: Option<Price>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlanLimits {
+    pub free: u32,
+    pub pro: u32,
+}
+
+/// The user's Pro subscription as the server knows it (times in epoch ms).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BillingStatus {
+    pub available: bool,
+    pub plan: String,
+    pub status: String,
+    pub interval: Option<String>,
+    pub current_period_end: Option<i64>,
+    pub cancel_at_period_end: bool,
+    pub trial_end: Option<i64>,
+    pub trial_available: bool,
+    pub trial_days: u32,
+    pub limits: PlanLimits,
+    pub prices: Prices,
+}
+
+/// Hosts of the Stripe pages the app may open: Checkout and the Customer Portal.
+const STRIPE_HOSTS: [&str; 2] = ["checkout.stripe.com", "billing.stripe.com"];
+
+/// Accepts only https links to Stripe's hosted pages, so the server can't make the app
+/// open anything else.
+fn stripe_link(url: &str) -> AppResult<String> {
+    let parsed = url::Url::parse(url).map_err(|e| AppError::Cloud(e.to_string()))?;
+    let ok = parsed.scheme() == "https"
+        && parsed.port().is_none()
+        && parsed.host_str().is_some_and(|h| STRIPE_HOSTS.contains(&h));
+    if !ok {
+        return Err(AppError::Cloud("unexpected payment page".into()));
+    }
+    Ok(url.to_string())
+}
+
 pub struct CloudClient {
     http: reqwest::Client,
     base: url::Url,
@@ -285,6 +337,7 @@ impl CloudClient {
         match code.as_str() {
             "quota_exceeded" => return Err(AppError::QuotaExceeded),
             "ai_refused" => return Err(AppError::AiRefused),
+            "billing_unavailable" => return Err(AppError::BillingUnavailable),
             _ => {}
         }
         Err(match status {
@@ -441,6 +494,30 @@ impl CloudClient {
 
     pub async fn ai_usage(&self) -> AppResult<AiUsage> {
         self.get("/v1/ai/usage").await
+    }
+
+    pub async fn billing(&self) -> AppResult<BillingStatus> {
+        self.get("/v1/billing").await
+    }
+
+    /// Stripe Checkout page for Pro, billed every `interval` ("month" or "year").
+    pub async fn checkout(&self, interval: &str) -> AppResult<String> {
+        #[derive(Deserialize)]
+        struct R {
+            url: String,
+        }
+        let body = serde_json::json!({ "interval": interval });
+        stripe_link(&self.post::<R>("/v1/billing/checkout", &body).await?.url)
+    }
+
+    /// Stripe Customer Portal: card, plan changes, cancellation and receipts.
+    pub async fn billing_portal(&self) -> AppResult<String> {
+        #[derive(Deserialize)]
+        struct R {
+            url: String,
+        }
+        let res = self.call(Method::POST, "/v1/billing/portal", None).await?;
+        stripe_link(&Self::parse::<R>(res).await?.url)
     }
 
     /// Ends this device's session on the server and forgets it locally.
@@ -626,5 +703,101 @@ mod tests {
             secrets.get(CLOUD_REFRESH_KEY).unwrap().as_deref(),
             Some("rt")
         );
+    }
+
+    #[test]
+    fn only_opens_stripe_pages() {
+        assert!(stripe_link("https://checkout.stripe.com/c/pay/cs_test_1#abc").is_ok());
+        assert!(stripe_link("https://billing.stripe.com/p/session/test_1").is_ok());
+        for bad in [
+            "http://checkout.stripe.com/c/pay/cs_1",
+            "https://checkout.stripe.com.evil.example/x",
+            "https://evil.example/?checkout.stripe.com",
+            "https://checkout.stripe.com:8443/x",
+            "file:///etc/passwd",
+            "not a url",
+        ] {
+            assert!(stripe_link(bad).is_err(), "{bad}");
+        }
+    }
+
+    async fn signed_in(server: &mockito::Server) -> CloudClient {
+        let (c, secrets) = client(server);
+        secrets.set(CLOUD_REFRESH_KEY, "rt0").unwrap();
+        c
+    }
+
+    #[tokio::test]
+    async fn billing_calls() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("POST", "/v1/auth/refresh")
+            .with_body(tokens("at", "rt1"))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/v1/billing")
+            .with_body(
+                r#"{"available":true,"plan":"pro","status":"trialing","interval":"month",
+                "currentPeriodEnd":1800000000000,"cancelAtPeriodEnd":false,
+                "trialEnd":1800000000000,"trialAvailable":false,"trialDays":14,
+                "limits":{"free":30,"pro":300},
+                "prices":{"month":{"amount":500,"currency":"jpy"},"year":null}}"#,
+            )
+            .create_async()
+            .await;
+        let checkout = server
+            .mock("POST", "/v1/billing/checkout")
+            .match_body(Matcher::Json(serde_json::json!({ "interval": "year" })))
+            .with_body(r#"{"url":"https://checkout.stripe.com/c/pay/cs_1"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/v1/billing/portal")
+            .with_body(r#"{"url":"https://evil.example/portal"}"#)
+            .create_async()
+            .await;
+        let c = signed_in(&server).await;
+        let b = c.billing().await.unwrap();
+        assert_eq!(b.status, "trialing");
+        assert_eq!(b.prices.month.unwrap().amount, 500);
+        assert!(b.prices.year.is_none());
+        assert_eq!(
+            c.checkout("year").await.unwrap(),
+            "https://checkout.stripe.com/c/pay/cs_1"
+        );
+        checkout.assert_async().await;
+        assert!(matches!(c.billing_portal().await, Err(AppError::Cloud(_))));
+    }
+
+    #[tokio::test]
+    async fn maps_billing_errors() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("POST", "/v1/auth/refresh")
+            .with_body(tokens("at", "rt1"))
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/v1/billing/checkout")
+            .with_status(501)
+            .with_body(r#"{"error":{"code":"billing_unavailable","message":"no"}}"#)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/v1/billing/portal")
+            .with_status(409)
+            .with_body(r#"{"error":{"code":"conflict","message":"No subscription"}}"#)
+            .create_async()
+            .await;
+        let c = signed_in(&server).await;
+        assert!(matches!(
+            c.checkout("month").await,
+            Err(AppError::BillingUnavailable)
+        ));
+        assert!(matches!(
+            c.billing_portal().await,
+            Err(AppError::Invalid(_))
+        ));
     }
 }

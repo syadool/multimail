@@ -8,7 +8,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::accounts::Account;
 use crate::ai::{AiService, DraftOptions};
-use crate::cloud::{self, AiUsage, Device, Me, Passkey, Summary};
+use crate::cloud::{self, AiUsage, BillingStatus, Device, Me, Passkey, Summary};
 use crate::cloud_sync::{CloudStatus, CloudSync};
 use crate::error::{AppError, AppResult};
 use crate::mail::{MailService, MessageDetail, NewImapAccount, SyncReport};
@@ -371,6 +371,32 @@ pub fn delete_draft(app: AppHandle, cloud: Cloud<'_>, id: String) -> AppResult<(
     cloud.delete_draft(&id)?;
     notify_cloud(&app);
     Ok(())
+}
+
+// ---- Billing -------------------------------------------------------------
+
+#[tauri::command]
+pub async fn billing_status(cloud: Cloud<'_>) -> AppResult<BillingStatus> {
+    cloud.cloud.billing().await
+}
+
+/// Opens Stripe Checkout for Pro in the browser. `interval` is "month" or "year".
+#[tauri::command]
+pub async fn billing_checkout(app: AppHandle, cloud: Cloud<'_>, interval: String) -> AppResult<()> {
+    if interval != "month" && interval != "year" {
+        return Err(AppError::Invalid(format!(
+            "unknown billing interval: {interval}"
+        )));
+    }
+    let url = cloud.cloud.checkout(&interval).await?;
+    browser(&app)(&url)
+}
+
+/// Opens the Stripe Customer Portal in the browser.
+#[tauri::command]
+pub async fn billing_portal(app: AppHandle, cloud: Cloud<'_>) -> AppResult<()> {
+    let url = cloud.cloud.billing_portal().await?;
+    browser(&app)(&url)
 }
 
 // ---- AI ------------------------------------------------------------------

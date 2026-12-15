@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { errorMessage } from "../lib/errors";
-import { keys } from "../hooks";
+import { keys, useErrorToast } from "../hooks";
 import { useUi } from "../state";
 
 /** Locale sent to the AI: the UI language, falling back to English. */
@@ -28,6 +27,7 @@ export function AiSummary({
 }) {
   const { t, i18n } = useTranslation();
   const ui = useUi();
+  const showError = useErrorToast();
   const qc = useQueryClient();
   const locale = aiLocale(i18n.language);
   const key = keys.summary(accountId, id, locale);
@@ -45,7 +45,7 @@ export function AiSummary({
       const s = await api.aiSummarize(accountId, id, locale, refresh);
       qc.setQueryData(key, s);
     } catch (e) {
-      ui.showToast(errorMessage(e, t));
+      showError(e);
     } finally {
       setLoading(false);
       onDone();

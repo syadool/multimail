@@ -11,15 +11,22 @@ import { ai } from "./routes/ai";
 import { auth } from "./routes/auth";
 import { account } from "./routes/account";
 import { sync } from "./routes/sync";
+import { billing } from "./routes/billing";
+import { stripeBilling, type Billing } from "./stripe";
 
 /** Claude when an API key is configured; otherwise the AI routes answer 501. */
 const defaultAi = (env: Env) =>
   env.ANTHROPIC_API_KEY ? claudeAi(new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })) : null;
 
-/** Builds the app; tests pass fake WebAuthn and AI implementations. */
+/** Stripe when a secret key is configured; otherwise upgrading answers 501. */
+const defaultBilling = (env: Env) =>
+  env.STRIPE_SECRET_KEY ? stripeBilling(env.STRIPE_SECRET_KEY) : null;
+
+/** Builds the app; tests pass fake WebAuthn, AI and billing implementations. */
 export function createApp(
   passkeys: Passkeys = simplePasskeys,
   aiFor: (env: Env) => AiModel | null = defaultAi,
+  billingFor: (env: Env) => Billing | null = defaultBilling,
 ) {
   const app = new Hono<AppBindings>();
 
@@ -35,6 +42,7 @@ export function createApp(
   app.use("*", async (c, next) => {
     c.set("passkeys", passkeys);
     c.set("ai", aiFor(c.env));
+    c.set("billing", billingFor(c.env));
     await next();
   });
 
@@ -51,6 +59,10 @@ export function createApp(
     "/v1/passkeys/*",
     "/v1/sync/*",
     "/v1/ai/*",
+    // Not the webhook: Stripe authenticates it with a signature.
+    "/v1/billing",
+    "/v1/billing/checkout",
+    "/v1/billing/portal",
   ]) {
     app.use(path, requireAuth);
   }
@@ -59,6 +71,7 @@ export function createApp(
   app.route("/v1", account);
   app.route("/v1/sync", sync);
   app.route("/v1/ai", ai);
+  app.route("/v1/billing", billing);
 
   app.notFound((c) => apiError(c, 404, "not_found", "Not found"));
   app.onError((err, c) => {

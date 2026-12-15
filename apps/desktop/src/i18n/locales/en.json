@@ -148,7 +148,8 @@
     "not_signed_in": "You were signed out of multimail. Sign in again from Settings.",
     "cloud": "multimail server: {{message}}",
     "quota_exceeded": "You've reached today's AI limit. Try again tomorrow.",
-    "ai_refused": "The AI declined to process this message."
+    "ai_refused": "The AI declined to process this message.",
+    "billing_unavailable": "Upgrading isn't available on this server."
   },
   "settings": {
     "language": "Language",
@@ -156,7 +157,7 @@
     "tabs": {
       "account": "multimail account",
       "general": "General",
-      "ai": "AI"
+      "ai": "AI & plan"
     },
     "close": "Close",
     "alwaysLoadImages": "Always load remote images",
@@ -225,5 +226,34 @@
     "deleteAccount": "Delete account",
     "deleteConfirm": "Delete your multimail account? All synced data on the server is deleted. Mail and accounts on this device stay.",
     "deleted": "Account deleted"
+  },
+  "billing": {
+    "title": "Plan",
+    "upgradeAction": "Go Pro",
+    "opened": "The payment page opened in your browser. Your plan updates here when you finish.",
+    "interval": {
+      "month": "Monthly",
+      "year": "Yearly"
+    },
+    "per": {
+      "month": "{{price}}/month",
+      "year": "{{price}}/year"
+    },
+    "freeLimit": "AI up to {{count}} times a day",
+    "proLimit": "AI up to {{count}} times a day.",
+    "pitch": "Pro lets you use AI summaries, reply drafts and classification up to {{count}} times a day.",
+    "trial": "First {{count}} days free",
+    "trialHint": "You won't be charged until the free period ends. Cancel before then and you pay nothing. ",
+    "save": "Save {{count}} months",
+    "stripeHint": "Payment happens on Stripe's page; multimail never stores your card. Prices include tax.",
+    "unavailable": "Upgrading isn't available on this server.",
+    "trialEnds": "Free trial: billing starts on {{date}}.",
+    "trialEndsCancel": "Free trial: ends on {{date}} with no charge.",
+    "renewsOn": "Renews on {{date}}",
+    "cancelsOn": "Cancels on {{date}}. Pro stays on until then.",
+    "pastDue": "Your payment didn't go through. Update your card under Manage billing.",
+    "manage": "Manage billing",
+    "manageHint": "Change your card, switch between monthly and yearly, cancel, or get receipts on Stripe's page.",
+    "history": "Billing history"
   }
 }

@@ -90,6 +90,32 @@ cd apps/desktop/src-tauri && MULTIMAIL_CLOUD_TEST_URL=http://localhost:8787 MULT
 - 安全性の判定で Opus が断ったときは、サーバー側のフォールバック（`fallbacks: "default"`）で別のモデルが再試行します
 - 失敗した呼び出しと断られた呼び出しは回数に数えません
 
+### 課金（Stripe）
+
+Pro プランは月額 500 円・年額 5,000 円（税込）、AI は 1 日 300 回、初回だけ 14 日間の無料体験です。
+アプリは Stripe の Checkout とカスタマーポータルをブラウザで開くだけで、カード情報を扱いません。
+プランを変えるのは署名付きの Webhook だけです。
+
+Stripe ダッシュボードでの準備:
+
+1. 商品「multimail Pro」を作り、JPY の継続価格を 2 つ作る（月 500 円・年 5,000 円、税込 = tax behavior を inclusive）。価格 ID を `wrangler.toml` の `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_YEARLY` に書く
+2. Webhook エンドポイント `https://<サーバー>/v1/billing/webhook` を作る。イベントは `checkout.session.completed` と `customer.subscription.created` / `updated` / `deleted` / `paused` / `resumed`
+3. カスタマーポータルで、支払い方法の変更、請求書の履歴、解約（期間の終わりに解約）、月額と年額の切り替えをオンにする
+4. シークレットを登録する: `wrangler secret put STRIPE_SECRET_KEY` と `wrangler secret put STRIPE_WEBHOOK_SECRET`
+
+ローカルでは `.dev.vars` に `STRIPE_SECRET_KEY`（テストキー）を書き、Stripe CLI で Webhook を転送します:
+
+```bash
+stripe listen --forward-to localhost:8787/v1/billing/webhook
+```
+
+表示された `whsec_...` を `.dev.vars` の `STRIPE_WEBHOOK_SECRET` に書きます。
+シークレットキーがないあいだ、アップグレードは 501（`billing_unavailable`）を返し、アプリのボタンは無効になります。
+`past_due`（カードの再試行中）のあいだは Pro のままにします。
+アカウントを削除すると、先に Stripe の顧客を削除してサブスクリプションをその場で止めます。
+
+**公開前に必須**: 特定商取引法に基づく表記、利用規約、プライバシーポリシー（マイルストーン 6）。
+
 ### ブラウザだけで UI を触る
 
 `pnpm --filter @multimail/desktop dev` を実行して http://localhost:1420 を開くと、
@@ -125,5 +151,7 @@ cd apps/desktop/src-tauri && MULTIMAIL_GREENMAIL=1 cargo test --test imap_greenm
    - 要約と返信の下書きは Claude Opus 5.5、分類は Claude Haiku 5.5。サーバー経由で呼び、1 日 30 回まで（無料プラン）
    - 自動分類は既定でオフ（設定 → AI でオン）。結果は端末にだけ保存
    - 未対応: ストリーミング表示、IMAP で本文を開いていないメールの分類は件名・差出人のみ
-5. 課金（Stripe、無料枠 + 月額）
+5. 課金（Stripe、無料枠 + Pro の月額・年額）✓
+   - Pro は月 500 円 / 年 5,000 円、AI 1 日 300 回、初回 14 日間無料。Stripe の Checkout とポータルをブラウザで開く
+   - 未対応: Stripe のテストモードを使った通し確認（この開発環境からは api.stripe.com に届かないため、偽の Stripe と署名付き Webhook でテスト）
 6. 公開準備（署名・自動更新・Google/Microsoft の審査・ポリシー類）

@@ -124,7 +124,7 @@ describe("AI assist", () => {
     renderApp();
     fireEvent.click(await screen.findByRole("button", { name: "設定" }));
     const dialog = await screen.findByRole("dialog", { name: "設定" });
-    fireEvent.click(within(dialog).getByRole("tab", { name: "AI" }));
+    fireEvent.click(within(dialog).getByRole("tab", { name: "AI とプラン" }));
     expect(await within(dialog).findByText(/今日の利用: 4 \/ 30 回/)).toBeTruthy();
     const box = within(dialog).getByLabelText("新着メールを AI で自動分類する") as HTMLInputElement;
     expect(box.checked).toBe(false);

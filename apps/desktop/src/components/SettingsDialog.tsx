@@ -5,11 +5,9 @@ import { supportedLocales, type SupportedLocale } from "../i18n";
 import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { formatListDate } from "../lib/format";
-import type { CloudStatus } from "../lib/types";
-import { keys, useAiUsage, useCloudStatus, useSettings } from "../hooks";
-import { useUi } from "../state";
-
-type Tab = "account" | "general" | "ai";
+import type { BillingInterval, BillingStatus, CloudStatus, Price } from "../lib/types";
+import { keys, useAiUsage, useBilling, useCloudStatus, useSettings } from "../hooks";
+import { useUi, type SettingsTab as Tab } from "../state";
 
 /** Keep in sync with AUTO_CLASSIFY_RESERVE in src-tauri/src/ai.rs. */
 const AUTO_CLASSIFY_RESERVE = 10;
@@ -17,7 +15,7 @@ const AUTO_CLASSIFY_RESERVE = 10;
 export function SettingsDialog() {
   const { t } = useTranslation();
   const ui = useUi();
-  const [tab, setTab] = useState<Tab>("account");
+  const [tab, setTab] = useState<Tab>(ui.settingsTab);
   const close = () => ui.setSettingsOpen(false);
 
   useEffect(() => {
@@ -388,6 +386,7 @@ function AiPanel() {
   const u = usage.data;
   return (
     <div className="panel">
+      {signedIn && <PlanSection />}
       <h3>✦ {t("settings.aiTitle")}</h3>
       {!signedIn && <p className="hint">{t("settings.aiSignedOut")}</p>}
       {u && (
@@ -424,5 +423,162 @@ function AiPanel() {
         {t("settings.aiAutoClassifyReserve", { count: AUTO_CLASSIFY_RESERVE })}
       </p>
     </div>
+  );
+}
+
+/** Formats an amount given in the currency's smallest unit. */
+export function formatPrice(p: Price, locale: string) {
+  const fmt = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: p.currency.toUpperCase(),
+  });
+  const digits = fmt.resolvedOptions().maximumFractionDigits ?? 0;
+  return fmt.format(p.amount / 10 ** digits);
+}
+
+/** Whole months the yearly price saves over twelve monthly payments. */
+function monthsSaved(b: BillingStatus) {
+  const { month, year } = b.prices;
+  if (!month || !year || month.currency !== year.currency || month.amount <= 0) return 0;
+  return Math.floor((month.amount * 12 - year.amount) / month.amount);
+}
+
+const POLL_MS = 3000;
+const POLL_FOR_MS = 120_000;
+
+/** Current plan, and the way to Pro: Stripe pages open in the browser. */
+function PlanSection() {
+  const { t, i18n } = useTranslation();
+  const ui = useUi();
+  const qc = useQueryClient();
+  const billing = useBilling(true);
+  const [busy, setBusy] = useState(false);
+  // After a Stripe page opens, watch for the webhook to change the plan.
+  const [watching, setWatching] = useState(false);
+
+  useEffect(() => {
+    if (!watching) return;
+    const refresh = () => {
+      void qc.invalidateQueries({ queryKey: keys.billing });
+      void qc.invalidateQueries({ queryKey: keys.aiUsage });
+    };
+    window.addEventListener("focus", refresh);
+    const poll = window.setInterval(refresh, POLL_MS);
+    const stop = window.setTimeout(() => setWatching(false), POLL_FOR_MS);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(poll);
+      window.clearTimeout(stop);
+    };
+  }, [watching, qc]);
+
+  const open = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await work();
+      ui.showToast(t("billing.opened"));
+      setWatching(true);
+      // The mock backend (and a fast webhook) may have changed things already.
+      void qc.invalidateQueries({ queryKey: keys.billing });
+      void qc.invalidateQueries({ queryKey: keys.aiUsage });
+    } catch (e) {
+      ui.showToast(errorMessage(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const b = billing.data;
+  if (!b) return null;
+  const date = (ms: number | null) =>
+    ms == null ? "" : new Date(ms).toLocaleDateString(i18n.language, { dateStyle: "medium" });
+  const price = (interval: BillingInterval) => {
+    const p = b.prices[interval];
+    return p ? formatPrice(p, i18n.language) : null;
+  };
+  const portal = () => open(() => api.billingPortal());
+
+  if (b.plan === "pro") {
+    const amount = b.interval ? price(b.interval) : null;
+    return (
+      <section className="plan pro" aria-label={t("billing.title")}>
+        <h3>{t("billing.title")}</h3>
+        <p className="plan-name">
+          <span className="plan-badge">Pro</span>
+          {b.interval && (
+            <span>
+              {t(`billing.interval.${b.interval}`)}
+              {amount && ` · ${t(`billing.per.${b.interval}`, { price: amount })}`}
+            </span>
+          )}
+        </p>
+        <p>{t("billing.proLimit", { count: b.limits.pro })}</p>
+        {b.status === "past_due" ? (
+          <p className="error">{t("billing.pastDue")}</p>
+        ) : b.status === "trialing" ? (
+          <p>
+            {b.cancelAtPeriodEnd
+              ? t("billing.trialEndsCancel", { date: date(b.trialEnd) })
+              : t("billing.trialEnds", { date: date(b.trialEnd) })}
+          </p>
+        ) : b.cancelAtPeriodEnd ? (
+          <p>{t("billing.cancelsOn", { date: date(b.currentPeriodEnd) })}</p>
+        ) : (
+          b.currentPeriodEnd && <p>{t("billing.renewsOn", { date: date(b.currentPeriodEnd) })}</p>
+        )}
+        <div className="row">
+          <button type="button" onClick={portal} disabled={busy}>
+            {t("billing.manage")}
+          </button>
+        </div>
+        <p className="hint">{t("billing.manageHint")}</p>
+      </section>
+    );
+  }
+
+  const saved = monthsSaved(b);
+  return (
+    <section className="plan" aria-label={t("billing.title")}>
+      <h3>{t("billing.title")}</h3>
+      <p className="plan-name">
+        <span className="plan-badge free">{t("settings.aiPlanFree")}</span>
+        <span>{t("billing.freeLimit", { count: b.limits.free })}</span>
+      </p>
+      <div className="upgrade">
+        <p className="upgrade-pitch">{t("billing.pitch", { count: b.limits.pro })}</p>
+        {b.trialAvailable && <p className="trial">{t("billing.trial", { count: b.trialDays })}</p>}
+        <div className="plan-options">
+          {(["month", "year"] as const).map((interval) => (
+            <button
+              key={interval}
+              type="button"
+              className={interval === "year" ? "plan-option primary" : "plan-option"}
+              disabled={busy || !b.available || !b.prices[interval]}
+              onClick={() => open(() => api.billingCheckout(interval))}
+            >
+              <span className="plan-option-name">{t(`billing.interval.${interval}`)}</span>
+              {price(interval) && (
+                <span className="plan-option-price">
+                  {t(`billing.per.${interval}`, { price: price(interval) })}
+                </span>
+              )}
+              {interval === "year" && saved > 0 && (
+                <span className="plan-option-save">{t("billing.save", { count: saved })}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        {!b.available && <p className="hint">{t("billing.unavailable")}</p>}
+        <p className="hint">
+          {b.trialAvailable ? t("billing.trialHint", { count: b.trialDays }) : null}
+          {t("billing.stripeHint")}
+        </p>
+      </div>
+      {b.status !== "none" && (
+        <button type="button" className="subtle" onClick={portal} disabled={busy}>
+          {t("billing.history")}
+        </button>
+      )}
+    </section>
   );
 }

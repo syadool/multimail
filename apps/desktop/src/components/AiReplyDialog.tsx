@@ -2,9 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { errorMessage } from "../lib/errors";
 import type { DraftIntent, Formality } from "../lib/types";
-import { keys } from "../hooks";
+import { keys, useErrorToast } from "../hooks";
 import { useUi } from "../state";
 import { aiLocale } from "./AiSummary";
 
@@ -25,6 +24,7 @@ export function AiReplyDialog({
 }) {
   const { t, i18n } = useTranslation();
   const ui = useUi();
+  const showError = useErrorToast();
   const qc = useQueryClient();
   const [intent, setIntent] = useState<DraftIntent>("accept");
   const [formality, setFormality] = useState<Formality>("neutral");
@@ -48,7 +48,7 @@ export function AiReplyDialog({
       });
       onDraft(body);
     } catch (err) {
-      ui.showToast(errorMessage(err, t));
+      showError(err);
       setBusy(false);
     } finally {
       void qc.invalidateQueries({ queryKey: keys.aiUsage });

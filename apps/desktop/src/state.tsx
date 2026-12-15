@@ -31,11 +31,28 @@ interface UiState {
   setAddingAccount: (v: boolean) => void;
   settingsOpen: boolean;
   setSettingsOpen: (v: boolean) => void;
+  /** Tab shown when the settings dialog opens. */
+  settingsTab: SettingsTab;
+  openSettings: (tab?: SettingsTab) => void;
   /** Account whose credentials are being re-entered. */
   reauth: Account | null;
   setReauth: (a: Account | null) => void;
-  toast: string | null;
-  showToast: (msg: string) => void;
+  toast: Toast | null;
+  /** Shows a message; with an action, it stays longer and has a button. */
+  showToast: (msg: string, action?: ToastAction) => void;
+  dismissToast: () => void;
+}
+
+export type SettingsTab = "account" | "general" | "ai";
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
+export interface Toast {
+  message: string;
+  action?: ToastAction;
 }
 
 const Ctx = createContext<UiState | null>(null);
@@ -49,16 +66,24 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [addingAccount, setAddingAccount] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reauth, setReauth] = useState<Account | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("account");
+  const [toast, setToast] = useState<Toast | null>(null);
 
   const setView = useCallback((v: View) => {
     setViewRaw(v);
     select(null);
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4000);
+  const showToast = useCallback((message: string, action?: ToastAction) => {
+    const next: Toast = { message, action };
+    setToast(next);
+    window.setTimeout(() => setToast((cur) => (cur === next ? null : cur)), action ? 8000 : 4000);
+  }, []);
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  const openSettings = useCallback((tab: SettingsTab = "account") => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
   }, []);
 
   const value = useMemo<UiState>(
@@ -78,10 +103,13 @@ export function UiProvider({ children }: { children: ReactNode }) {
       setAddingAccount,
       settingsOpen,
       setSettingsOpen,
+      settingsTab,
+      openSettings,
       reauth,
       setReauth,
       toast,
       showToast,
+      dismissToast,
     }),
     [
       view,
@@ -92,9 +120,12 @@ export function UiProvider({ children }: { children: ReactNode }) {
       draft,
       addingAccount,
       settingsOpen,
+      settingsTab,
+      openSettings,
       reauth,
       toast,
       showToast,
+      dismissToast,
     ],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

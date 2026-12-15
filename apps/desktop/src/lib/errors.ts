@@ -16,6 +16,8 @@ export function errorMessage(e: unknown, t: TFunction): string {
         return t("errors.quota_exceeded");
       case "ai_refused":
         return t("errors.ai_refused");
+      case "billing_unavailable":
+        return t("errors.billing_unavailable");
       case "oauth_not_configured":
         return t("errors.oauth_not_configured", { message: e.message });
       default:

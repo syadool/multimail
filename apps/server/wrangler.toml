@@ -11,7 +11,11 @@ RP_ID = "localhost"
 RP_ORIGIN = "http://localhost:8787"
 # AI calls per user per UTC day (summarize, draft and classify each count as one).
 AI_DAILY_LIMIT_FREE = "30"
-AI_DAILY_LIMIT_PRO = "500"
+AI_DAILY_LIMIT_PRO = "300"
+# Stripe prices for Pro (tax-inclusive JPY: 500/month, 5000/year). Set the real ids per environment.
+STRIPE_PRICE_MONTHLY = ""
+STRIPE_PRICE_YEARLY = ""
+BILLING_TRIAL_DAYS = "14"
 
 # Sign-in page, built from web/ by `pnpm build:web`.
 [assets]

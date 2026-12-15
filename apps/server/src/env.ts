@@ -1,5 +1,6 @@
 import type { AiModel } from "./claude";
 import type { Passkeys } from "./webauthn";
+import type { Billing } from "./stripe";
 
 export interface Env {
   DB: D1Database;
@@ -18,6 +19,11 @@ export interface Env {
   SYNC_KEK?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /** Stripe price ids for Pro, billed monthly and yearly. */
+  STRIPE_PRICE_MONTHLY?: string;
+  STRIPE_PRICE_YEARLY?: string;
+  /** Free days for a user's first subscription; 0 turns the trial off. */
+  BILLING_TRIAL_DAYS?: string;
 }
 
 export interface AuthContext {
@@ -27,5 +33,10 @@ export interface AuthContext {
 
 export type AppBindings = {
   Bindings: Env;
-  Variables: { auth: AuthContext; passkeys: Passkeys; ai: AiModel | null };
+  Variables: {
+    auth: AuthContext;
+    passkeys: Passkeys;
+    ai: AiModel | null;
+    billing: Billing | null;
+  };
 };

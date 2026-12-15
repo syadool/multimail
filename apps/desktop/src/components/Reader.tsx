@@ -44,7 +44,7 @@ function ReaderInner({ accountId, id }: { accountId: string; id: string }) {
   const withAi = (fn: () => void) => {
     if (signedIn) return fn();
     ui.showToast(t("ai.signInRequired"));
-    ui.setSettingsOpen(true);
+    ui.openSettings();
   };
 
   const replyWithAi = (body: string) => {

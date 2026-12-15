@@ -87,6 +87,9 @@ importers:
       hono:
         specifier: ^4.6.9
         version: 4.13.26
+      stripe:
+        specifier: ^23.3.0
+        version: 23.3.0(@types/node@26.6.12)
       zod:
         specifier: ^3.23.8
         version: 3.25.76
@@ -1735,6 +1738,15 @@ packages:
   stoppable@1.1.0:
     resolution: {integrity: sha512-KXDYZ9dszj6bzvnEMRYvxgeTHU74QBFL54XKtP3nyMuJ81CFYtABZ3bAzL2EdFUaEwJOBOgENyFj3R7oTzDyyw==}
     engines: {node: '>=4', npm: '>=6'}
+
+  stripe@23.3.0:
+    resolution: {integrity: sha512-bRi5Ow6G0/d+S+lOhlLnpMUqg5j0ZmW/64/GO+Y37VuJghaRctpF0ypnUcC9WKlFczzyFOgZImZsEfR6PPXG6w==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@types/node': '>=20'
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
 
   supports-preserve-symlinks-flag@1.0.0:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
@@ -3467,6 +3479,10 @@ snapshots:
   std-env@3.10.0: {}
 
   stoppable@1.1.0: {}
+
+  stripe@23.3.0(@types/node@26.6.12):
+    optionalDependencies:
+      '@types/node': 26.6.12
 
   supports-preserve-symlinks-flag@1.0.0: {}
 

@@ -39,8 +39,32 @@ account.patch("/me", zValidator("json", UpdateMeRequest, onInvalid), async (c) =
   return c.body(null, 204);
 });
 
-/** Deletes the user and everything stored for them (cascades). */
+/**
+ * Deletes the user and everything stored for them (cascades). The Stripe customer goes
+ * first, which ends any subscription at once; if that fails nothing is deleted, so the
+ * user is never left paying for an account that no longer exists.
+ */
 account.delete("/me", async (c) => {
+  const sub = await c.env.DB.prepare(
+    "SELECT stripe_customer_id FROM subscriptions WHERE user_id = ?",
+  )
+    .bind(c.var.auth.userId)
+    .first<{ stripe_customer_id: string }>();
+  if (sub) {
+    const billing = c.get("billing");
+    try {
+      if (!billing) throw new Error("Billing is not configured");
+      await billing.deleteCustomer(sub.stripe_customer_id);
+    } catch (err) {
+      console.error("Stripe customer deletion failed", err);
+      return apiError(
+        c,
+        502,
+        "upstream_error",
+        "Could not cancel the subscription; try again later",
+      );
+    }
+  }
   await c.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(c.var.auth.userId).run();
   return c.body(null, 204);
 });

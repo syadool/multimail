@@ -150,6 +150,7 @@ export interface AppError {
     | "cloud"
     | "quota_exceeded"
     | "ai_refused"
+    | "billing_unavailable"
     | "other";
   message: string;
 }
@@ -214,6 +215,39 @@ export interface AiUsage {
   limit: number;
   /** ms since epoch. */
   resetAt: number;
+}
+
+export type BillingInterval = "month" | "year";
+
+export interface Price {
+  /** In the currency's smallest unit (yen has none below 1). */
+  amount: number;
+  currency: string;
+}
+
+export interface BillingStatus {
+  /** False when the server cannot take payments. */
+  available: boolean;
+  plan: "free" | "pro";
+  status:
+    | "none"
+    | "trialing"
+    | "active"
+    | "past_due"
+    | "unpaid"
+    | "canceled"
+    | "incomplete"
+    | "incomplete_expired"
+    | "paused";
+  interval: BillingInterval | null;
+  /** ms since epoch. */
+  currentPeriodEnd: number | null;
+  cancelAtPeriodEnd: boolean;
+  trialEnd: number | null;
+  trialAvailable: boolean;
+  trialDays: number;
+  limits: { free: number; pro: number };
+  prices: { month: Price | null; year: Price | null };
 }
 
 export type DraftIntent = "accept" | "decline" | "schedule" | "thank" | "ask" | "custom";

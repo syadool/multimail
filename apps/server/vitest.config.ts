@@ -17,6 +17,9 @@ export default defineWorkersConfig(async () => {
               JWT_SECRET: "test-secret-test-secret-test-secret-0123",
               // 32 zero-ish bytes, base64 — test only.
               SYNC_KEK: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+              STRIPE_WEBHOOK_SECRET: "whsec_test_secret",
+              STRIPE_PRICE_MONTHLY: "price_month",
+              STRIPE_PRICE_YEARLY: "price_year",
             },
           },
         },

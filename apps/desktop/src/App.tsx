@@ -26,7 +26,18 @@ export function App() {
       {ui.reauth && <ReauthDialog account={ui.reauth} />}
       {ui.toast && (
         <div className="toast" role="status">
-          {ui.toast}
+          <span>{ui.toast.message}</span>
+          {ui.toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                ui.toast?.action?.run();
+                ui.dismissToast();
+              }}
+            >
+              {ui.toast.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>

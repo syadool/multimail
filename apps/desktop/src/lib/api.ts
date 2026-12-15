@@ -1,6 +1,8 @@
 import type {
   Account,
   AiUsage,
+  BillingInterval,
+  BillingStatus,
   DraftOptions,
   Summary,
   CloudStatus,
@@ -77,6 +79,12 @@ export const api = {
   saveDraft: (draft: Draft) =>
     call<DraftRecord<Draft>>("save_draft", { id: draft.id, data: draft }),
   deleteDraft: (id: string) => call<void>("delete_draft", { id }),
+
+  billingStatus: () => call<BillingStatus>("billing_status"),
+  /** Opens Stripe Checkout in the browser. */
+  billingCheckout: (interval: BillingInterval) => call<void>("billing_checkout", { interval }),
+  /** Opens the Stripe Customer Portal in the browser. */
+  billingPortal: () => call<void>("billing_portal"),
 
   aiUsage: () => call<AiUsage>("ai_usage"),
   aiCachedSummary: (accountId: string, id: string, locale: string) =>

@@ -142,7 +142,7 @@ describe("AI routes", () => {
     )
       .bind(me.id, "cus_" + me.id)
       .run();
-    expect(await usage(tokens.accessToken)).toMatchObject({ plan: "pro", limit: 500 });
+    expect(await usage(tokens.accessToken)).toMatchObject({ plan: "pro", limit: 300 });
   });
 
   it("does not charge for refusals or upstream failures", async () => {

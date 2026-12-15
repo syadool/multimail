@@ -5,6 +5,8 @@ import type { Draft } from "./compose";
 import type {
   Account,
   AiLabel,
+  BillingInterval,
+  BillingStatus,
   DraftOptions,
   Summary,
   CloudStatus,
@@ -113,9 +115,17 @@ function initialState() {
     labels: new Map<string, AiLabel>(),
     summaries: new Map<string, Summary>(),
     used: 0,
-    limit: 30,
   };
-  return { accounts, folders, messages, cloud, settings, drafts, ai };
+  const billing = {
+    available: true,
+    status: "none" as BillingStatus["status"],
+    interval: null as BillingInterval | null,
+    currentPeriodEnd: null as number | null,
+    cancelAtPeriodEnd: false,
+    trialEnd: null as number | null,
+    trialUsed: false,
+  };
+  return { accounts, folders, messages, cloud, settings, drafts, ai, billing };
 }
 
 let state = initialState();
@@ -136,12 +146,42 @@ export function mockAiUsed(used: number) {
   state.ai.used = used;
 }
 
+/** Change the mock subscription (tests, demos). */
+export function mockBilling(patch: Partial<typeof state.billing>) {
+  Object.assign(state.billing, patch);
+}
+
+const LIMITS = { free: 30, pro: 300 };
+const DAY_MS = 86400e3;
+const PRO_STATUSES = ["trialing", "active", "past_due"];
+const planOf = () => (PRO_STATUSES.includes(state.billing.status) ? "pro" : "free");
+
+function billingStatus(): BillingStatus {
+  const b = state.billing;
+  return {
+    available: b.available,
+    plan: planOf(),
+    status: b.status,
+    interval: b.interval,
+    currentPeriodEnd: b.currentPeriodEnd,
+    cancelAtPeriodEnd: b.cancelAtPeriodEnd,
+    trialEnd: b.status === "trialing" ? b.trialEnd : null,
+    trialAvailable: !b.trialUsed,
+    trialDays: 14,
+    limits: LIMITS,
+    prices: {
+      month: { amount: 500, currency: "jpy" },
+      year: { amount: 5000, currency: "jpy" },
+    },
+  };
+}
+
 const msgKey = (accountId: unknown, id: unknown) => `${String(accountId)}/${String(id)}`;
 
 /** One AI call against the daily quota. */
 function spendAi() {
   requireUser();
-  if (state.ai.used >= state.ai.limit) {
+  if (state.ai.used >= LIMITS[planOf()]) {
     throw { kind: "quota_exceeded", message: "daily AI limit reached" };
   }
   state.ai.used += 1;
@@ -367,6 +407,7 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
     case "cloud_delete_account":
       requireUser();
       state.cloud.user = null;
+      state.billing = initialState().billing;
       return r(undefined);
     case "list_devices":
       requireUser();
@@ -414,12 +455,37 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
     case "delete_draft":
       state.drafts = state.drafts.filter((d) => d.id !== args.id);
       return r(undefined);
+    case "billing_status":
+      requireUser();
+      return r(billingStatus());
+    case "billing_checkout": {
+      requireUser();
+      const b = state.billing;
+      if (!b.available) throw { kind: "billing_unavailable", message: "billing unavailable" };
+      if (PRO_STATUSES.includes(b.status)) throw { kind: "invalid", message: "Already subscribed" };
+      // Plays the browser: checkout completes at once.
+      const now = Date.now();
+      const trial = !b.trialUsed;
+      Object.assign(b, {
+        status: trial ? "trialing" : "active",
+        interval: args.interval as BillingInterval,
+        trialEnd: trial ? now + 14 * DAY_MS : null,
+        currentPeriodEnd: now + (trial ? 14 : args.interval === "year" ? 365 : 30) * DAY_MS,
+        cancelAtPeriodEnd: false,
+        trialUsed: true,
+      });
+      return r(undefined);
+    }
+    case "billing_portal":
+      requireUser();
+      if (state.billing.status === "none") throw { kind: "invalid", message: "No subscription" };
+      return r(undefined);
     case "ai_usage":
       requireUser();
       return r({
-        plan: "free",
+        plan: planOf(),
         used: state.ai.used,
-        limit: state.ai.limit,
+        limit: LIMITS[planOf()],
         resetAt: Math.ceil(Date.now() / 86400e3) * 86400e3,
       });
     case "ai_cached_summary":

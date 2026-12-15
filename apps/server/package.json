@@ -18,6 +18,7 @@
     "@multimail/shared": "workspace:*",
     "@simplewebauthn/server": "^11.0.0",
     "hono": "^4.6.9",
+    "stripe": "^23.3.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
